@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baum-Welch in HMMChromSeg</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  body { margin: 0; }
+  /* Layout: one reading column; each function gets a lead, a facts row, then its flow chart in a scrollable figure. */
+  :root {
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --fg: #161b24;
+    --muted: #586172;
+    --line: #d6dbe3;
+    --accent: #0f6d66;
+    --code-bg: #e9edf2;
+    /* Node encodings, identical in both themes because each sets its own ink. */
+    --serial-fill: #fde4cf; --serial-line: #c2410c; --serial-ink: #3b1405;
+    --par-fill: #dbe8fd; --par-line: #1d4ed8; --par-ink: #0b1f4d;
+    --hot: #dc2626;
+    --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11151c; --surface: #171c25; --fg: #e4e8ef; --muted: #9aa4b4;
+      --line: #2b3240; --accent: #4fd1c5; --code-bg: #212836;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #11151c; --surface: #171c25; --fg: #e4e8ef; --muted: #9aa4b4;
+    --line: #2b3240; --accent: #4fd1c5; --code-bg: #212836;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.55;
+    padding-inline: 16px;
+    padding-block: 40px 64px;
+  }
+  .wrap { max-width: 1040px; margin-inline: auto; display: grid; gap: 56px; }
+  header { display: grid; gap: 14px; }
+  .eyebrow {
+    font-family: var(--font-mono); font-size: 12.5px; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--accent);
+  }
+  h1, h2 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; margin: 0; letter-spacing: -.005em; }
+  h1 { font-size: clamp(30px, 5vw, 42px); line-height: 1.1; }
+  h2 { font-size: 26px; line-height: 1.2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  h2 .ref { font-family: var(--font-mono); font-size: 13px; font-weight: 400; color: var(--muted); }
+  p { margin: 0; max-width: 68ch; }
+  .lead { color: var(--muted); font-size: 17px; }
+  code { font-family: var(--font-mono); font-size: .88em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+
+  nav ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  nav a {
+    display: inline-block; font-family: var(--font-mono); font-size: 14px; text-decoration: none;
+    padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); background: var(--surface);
+  }
+  nav a:hover { border-color: var(--accent); color: var(--accent); }
+
+  .notation {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 24px;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding-block: 14px;
+    font-size: 14.5px;
+  }
+  .notation div { min-width: 0; }
+  .notation b { font-family: var(--font-mono); font-weight: 500; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 14px; color: var(--muted); align-items: center; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .chip { width: 26px; height: 16px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+  .chip.serial { background: var(--serial-fill); border-color: var(--serial-line); }
+  .chip.par { background: var(--par-fill); border-color: var(--par-line); }
+  .chip.hot { background: var(--surface); border: 3px solid var(--hot); }
+  .chip.plain { background: var(--code-bg); border-color: var(--muted); }
+
+  section { display: grid; gap: 18px; scroll-margin-top: 16px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 28px; margin: 0; }
+  .facts div { border-top: 2px solid var(--line); padding-top: 8px; min-width: 0; }
+  .facts dt { font-size: 12px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+  .facts dd { margin: 2px 0 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+
+  figure { margin: 0; display: grid; gap: 10px; }
+  .chart {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+    padding: 20px 12px; overflow-x: auto;
+  }
+  .chart pre.mermaid { margin: 0; background: transparent; font-family: var(--font-body); text-align: center; }
+  figcaption { font-size: 14.5px; color: var(--muted); max-width: 80ch; }
+  h3 { font-family: var(--font-display); font-weight: 600; font-size: 19px; margin: 10px 0 0; }
+
+  footer { border-top: 1px solid var(--line); padding-top: 16px; font-size: 13.5px; color: var(--muted); display: grid; gap: 6px; }
+  footer code { font-size: 12.5px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">EpiSegMix · HMMChromSeg · baseline/episegmix/HMM/HMM.cpp</div>
+    <h1>Baum-Welch in HMMChromSeg</h1>
+    <p class="lead">How one training run moves through <code>HMM::train</code>, <code>forward</code>, <code>backward</code>, <code>E_step</code> and <code>M_step</code>. Times are totals over the 59 iterations of the K562 pilot-region run (52.9 s wall time, <code>-p 4</code>), taken from the perf profile.</p>
+    <nav aria-label="Functions">
+      <ul>
+        <li><a href="#train">train</a></li>
+        <li><a href="#forward">forward</a></li>
+        <li><a href="#backward">backward</a></li>
+        <li><a href="#estep">E_step</a></li>
+        <li><a href="#mstep">M_step</a></li>
+      </ul>
+    </nav>
+    <div class="notation">
+      <div><b>T = 181,663</b> bins of 200 bp, all in one region</div>
+      <div><b>N = 8</b> hidden states</div>
+      <div><b>m = 6</b> histone marks, one distribution each per state</div>
+      <div>Everything is in log space. <b>NaN</b> stands for log 0.</div>
+      <div><b>log_add</b>(a, b) = max + log1p(exp(min − max)): one exp and one log1p</div>
+    </div>
+    <div class="legend" aria-label="Legend">
+      <span><i class="chip serial"></i>Runs on one core</span>
+      <span><i class="chip par"></i>OpenMP, 4 threads</span>
+      <span><i class="chip hot"></i>Largest cost in that chart</span>
+      <span><i class="chip plain"></i>Control flow and decisions</span>
+    </div>
+  </header>
+
+  <!-- ===================== train ===================== -->
+  <section id="train">
+    <h2>HMM::train <span class="ref">HMM.cpp:89</span></h2>
+    <p>One call runs Baum-Welch, the EM algorithm for HMMs, until the log-likelihood changes by at most 1. Each iteration scores every bin under every state. Then it runs forward and backward at the same time on two threads, turns their product into posteriors, and refits every parameter in <code>M_step</code>.</p>
+    <dl class="facts">
+      <div><dt>Threads</dt><dd>Main thread, plus one std::thread for backward. OpenMP teams inside emission, E_step and M_step.</dd></div>
+      <div><dt>Iterations</dt><dd>59 of a maximum 200 (converged)</dd></div>
+      <div><dt>Measured</dt><dd>52.9 s wall, about 0.9 s per iteration</dd></div>
+    </dl>
+    <figure>
+      <div class="chart" role="img" aria-label="Flow chart of HMM::train: setup, then a loop of emission, parallel forward and backward, E_step and M_step, ending on iteration cap, likelihood decrease or convergence.">
+<pre class="mermaid">
+flowchart TD
+  classDef serial fill:#fde4cf,stroke:#c2410c,color:#3b1405
+  classDef par fill:#dbe8fd,stroke:#1d4ed8,color:#0b1f4d
+
+  tStart["HMM::train&lt;br/&gt;eps = 1, maxIteration = 200, updateInit = false"]
+  tCheck{"input columns match&lt;br/&gt;the emission matrix?"}
+  tFail["throw invalid_argument"]
+  tAlloc["Allocate per region: logEmission, logAlpha, logBeta, logGamma&lt;br/&gt;T × N doubles each, 11.6 MB each here"]
+  tThr["threads = min(regions, OpenMP threads) = min(1, 4) = 1"]
+  tIter["iteration += 1&lt;br/&gt;oldL = newL, newL = 0"]
+  subgraph tRegion["omp parallel for over regions · 1 region, so only the main thread runs it"]
+    tEmis["calculate_log_emission&lt;br/&gt;log P(bin t given state i), summed over 6 marks&lt;br/&gt;11.0 s total"]
+    tFork["start a std::thread running backward"]
+    tFwd["forward on the main thread&lt;br/&gt;fills logAlpha, returns logL · 9.3 s"]
+    tBwd["backward on the std::thread&lt;br/&gt;fills logBeta · 15.3 s"]
+    tJoin["join the backward thread&lt;br/&gt;main waits about 6 s in total"]
+    tAcc["omp critical: newL += logL"]
+    tEstep["E_step&lt;br/&gt;logGamma = posterior of each state per bin · 0.4 s"]
+  end
+  tMstep["M_step&lt;br/&gt;new transition matrix and 48 emission fits · 25.1 s"]
+  tCap{"iteration = 200?"}
+  tDec{"newL below oldL?"}
+  tStopDec["print: likelihood decreased"]
+  tTen{"iteration divisible by 10?"}
+  tPrint["print iteration and logL"]
+  tConv{"abs(newL − oldL) above 1?"}
+  tDone["print iteration count and final logL&lt;br/&gt;compute AIC and BIC"]
+
+  tStart --> tCheck
+  tCheck -->|no| tFail
+  tCheck -->|yes| tAlloc --> tThr --> tIter --> tEmis --> tFork
+  tFork --> tFwd
+  tFork --> tBwd
+  tFwd --> tJoin
+  tBwd --> tJoin
+  tJoin --> tAcc --> tEstep --> tMstep --> tCap
+  tCap -->|yes| tDone
+  tCap -->|no| tDec
+  tDec -->|yes| tStopDec --> tDone
+  tDec -->|no| tTen
+  tTen -->|yes| tPrint --> tConv
+  tTen -->|no| tConv
+  tConv -->|yes: next iteration| tIter
+  tConv -->|no: converged, 59 iterations here| tDone
+
+  class tEmis,tEstep,tMstep par
+  class tFwd,tBwd,tJoin serial
+  style tMstep stroke:#dc2626,stroke-width:3px
+</pre>
+      </div>
+      <figcaption>The loop body is wrapped in an <code>omp parallel for</code> over regions, but this run has one region, so it executes on the main thread. Only the nested parallel loops in emission, E_step and M_step use all 4 threads. While forward and backward run, the other 3 OpenMP threads have nothing to do and spin: that is the 24% of CPU samples spent in <code>__kmp_wait_template</code>.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================== forward ===================== -->
+  <section id="forward">
+    <h2>HMM::forward <span class="ref">HMM.cpp:353</span></h2>
+    <p>Computes α, the probability of the bins seen so far and of being in state i at bin t, one row at a time. Row t needs every value of row t−1, so the outer loop can't be split across threads. It runs on the main thread while backward runs on another.</p>
+    <dl class="facts">
+      <div><dt>Threads</dt><dd>1 (main thread)</dd></div>
+      <div><dt>Work per call</dt><dd>T × N² = 11.6 million log_add</dd></div>
+      <div><dt>Measured</dt><dd>9.3 s total, about 0.16 s per call</dd></div>
+    </dl>
+    <figure>
+      <div class="chart" role="img" aria-label="Flow chart of HMM::forward: initialise row 0 from the initial distribution, then for each row and state accumulate log_add over previous states, then sum the last row into the likelihood.">
+<pre class="mermaid">
+flowchart TD
+  classDef serial fill:#fde4cf,stroke:#c2410c,color:#3b1405
+
+  f0["forward(logEmission, logAlpha, likelihood)"]
+  f1["row 0, for each state i:&lt;br/&gt;logAlpha(0,i) = logPi(i) + logEmission(0,i)"]
+  f2["t = 1"]
+  f3{"t below T?"}
+  f4["next state i:&lt;br/&gt;alpha = NaN, meaning log 0"]
+  f5["for each previous state j = 0 … 7:&lt;br/&gt;alpha = log_add(alpha, logAlpha(t−1,j) + logA(j,i))"]
+  f6["logAlpha(t,i) = alpha + logEmission(t,i)"]
+  f7{"more states i?"}
+  f8["t += 1"]
+  f9["likelihood = log_sum of row T−1&lt;br/&gt;= log P(all bins given the model)"]
+  f10["back to train as logL"]
+
+  f0 --> f1 --> f2 --> f3
+  f3 -->|yes| f4 --> f5 --> f6 --> f7
+  f7 -->|yes| f4
+  f7 -->|no| f8
+  f8 -->|row t needs row t−1| f3
+  f3 -->|no| f9 --> f10
+
+  class f1,f2,f4,f5,f6,f8,f9 serial
+  style f5 stroke:#dc2626,stroke-width:3px
+</pre>
+      </div>
+      <figcaption>The inner <code>log_add</code> runs 64 times per bin, and each call is one <code>exp</code> plus one <code>log1p</code>. That accounts for 83% of forward's samples (<code>log1p</code> 45%, <code>exp</code> 38%).</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================== backward ===================== -->
+  <section id="backward">
+    <h2>HMM::backward <span class="ref">HMM.cpp:377</span></h2>
+    <p>Computes β, the probability of all later bins given state i at bin t, from the last bin back to the first. It runs on a std::thread that is created fresh in every iteration. It has the same shape and cost as forward but measured 1.65× slower, so <code>train</code> ends up waiting for it.</p>
+    <dl class="facts">
+      <div><dt>Threads</dt><dd>1 (its own std::thread)</dd></div>
+      <div><dt>Work per call</dt><dd>T × N² = 11.6 million log_add</dd></div>
+      <div><dt>Measured</dt><dd>15.3 s total, about 0.26 s per call</dd></div>
+    </dl>
+    <figure>
+      <div class="chart" role="img" aria-label="Flow chart of HMM::backward: set the last row to log 1, then walk rows from T−2 down to 0, accumulating log_add over next states.">
+<pre class="mermaid">
+flowchart TD
+  classDef serial fill:#fde4cf,stroke:#c2410c,color:#3b1405
+
+  b0["backward(logEmission, logBeta)&lt;br/&gt;started by train as a std::thread"]
+  b1["last row, for each state i:&lt;br/&gt;logBeta(T−1,i) = 0, meaning log 1"]
+  b2["r = T−2"]
+  b3{"r ≥ 0?"}
+  b4["next state i:&lt;br/&gt;beta = NaN, meaning log 0"]
+  b5["for each next state j = 0 … 7:&lt;br/&gt;beta = log_add(beta, logA(i,j) + logEmission(r+1,j) + logBeta(r+1,j))"]
+  b6["logBeta(r,i) = beta"]
+  b7{"more states i?"}
+  b8["r −= 1"]
+  b9["thread ends, train joins it"]
+
+  b0 --> b1 --> b2 --> b3
+  b3 -->|yes| b4 --> b5 --> b6 --> b7
+  b7 -->|yes| b4
+  b7 -->|no| b8
+  b8 -->|row r needs row r+1| b3
+  b3 -->|no| b9
+
+  class b1,b2,b4,b5,b6,b8 serial
+  style b5 stroke:#dc2626,stroke-width:3px
+</pre>
+      </div>
+      <figcaption>The code loops <code>t = 2 … T</code> and writes row <code>T−t</code>; the chart shows the same walk as <code>r</code> counting down. The term <code>logEmission(r+1,j) + logBeta(r+1,j)</code> doesn't depend on <code>i</code>, yet it is recomputed for each of the 8 states in every row.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================== E_step ===================== -->
+  <section id="estep">
+    <h2>HMM::E_step <span class="ref">HMM.cpp:399</span></h2>
+    <p>Combines α and β into γ, the posterior probability of each state at each bin. Bins don't depend on each other, so the loop splits cleanly across threads and is cheap.</p>
+    <dl class="facts">
+      <div><dt>Threads</dt><dd>4 (OpenMP over bins, static schedule)</dd></div>
+      <div><dt>Work per call</dt><dd>T × N = 1.5 million log_add</dd></div>
+      <div><dt>Measured</dt><dd>About 0.4 s total, 1.2% of CPU</dd></div>
+    </dl>
+    <figure>
+      <div class="chart" role="img" aria-label="Flow chart of HMM::E_step: in parallel over bins, add logAlpha and logBeta per state, accumulate the row sum with log_add, then subtract it from every state.">
+<pre class="mermaid">
+flowchart TD
+  classDef par fill:#dbe8fd,stroke:#1d4ed8,color:#0b1f4d
+
+  e0["E_step(logEmission, logAlpha, logBeta, logGamma)&lt;br/&gt;logEmission is used only to read T"]
+  subgraph ePar["omp parallel for over bins t · each thread takes a contiguous block of rows"]
+    e1["denom = NaN, meaning log 0"]
+    e2["for each state i:&lt;br/&gt;logGamma(t,i) = logAlpha(t,i) + logBeta(t,i)&lt;br/&gt;denom = log_add(denom, logGamma(t,i))"]
+    e3["for each state i:&lt;br/&gt;logGamma(t,i) = logGamma(t,i) − denom"]
+  end
+  e4["logGamma(t,i) = log P(state i at bin t given all bins)&lt;br/&gt;M_step uses these as weights"]
+
+  e0 --> e1 --> e2 --> e3 --> e4
+
+  class e1,e2,e3 par
+</pre>
+      </div>
+      <figcaption>With exact arithmetic, <code>denom</code> equals log P(all bins) for every bin, which is the logL from forward. Normalising each row separately absorbs rounding error.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================== M_step ===================== -->
+  <section id="mstep">
+    <h2>HMM::M_step <span class="ref">HMM.cpp:420</span></h2>
+    <p>Re-estimates the transition matrix and all 48 emission distributions from γ. The loop is parallel over the 8 states, so each of the 4 threads takes 2 states and fits their 12 distributions one after another.</p>
+    <dl class="facts">
+      <div><dt>Threads</dt><dd>4 (at most 8 could help: one per state)</dd></div>
+      <div><dt>Work per call</dt><dd>N² × T = 11.6 million log_add for the transitions, plus 48 Minuit2 fits</dd></div>
+      <div><dt>Measured</dt><dd>25.1 s wall, about 0.43 s per call, 44.8% of CPU</dd></div>
+    </dl>
+    <figure>
+      <div class="chart" role="img" aria-label="Flow chart of HMM::M_step: in parallel over states, build the gamma weight vector, re-estimate one row of the transition matrix from xi, then refit the six emission distributions; afterwards publish the new matrix and renormalise if needed.">
+<pre class="mermaid">
+flowchart TD
+  classDef par fill:#dbe8fd,stroke:#1d4ed8,color:#0b1f4d
+
+  m0["M_step(observations, nObservations, logEmission, logGamma, logBeta, update_init = false)"]
+  m1["new_logA = empty N × N matrix&lt;br/&gt;normalize = false"]
+  subgraph mPar["omp parallel for over states i · 8 states on 4 threads, 2 each"]
+    m2{"update_init?"}
+    m3["logPi(i) = log of the mean of γ at bin 0 over regions"]
+    m4["completeGamma(t) = exp(logGamma(t,i)) for all 181,663 bins&lt;br/&gt;denom = log Σ γ_t(i) for t up to T−2"]
+    m5["next target state j:&lt;br/&gt;num = log Σ_t ξ_t(i,j)&lt;br/&gt;log ξ = logGamma(t,i) + logA(i,j) + logEmission(t+1,j) + logBeta(t+1,j) − logBeta(t,i)"]
+    m6["new_logA(i,j) = num − denom"]
+    m7{"a_ij below 1e-10?"}
+    m8["new_logA(i,j) = NaN, meaning 0&lt;br/&gt;normalize = true, inside omp critical"]
+    m9{"more target states j?"}
+    m10{"Σ completeGamma = 0?"}
+    m11["print a warning&lt;br/&gt;keep this state's emissions"]
+    m12["for each mark k = 1 … 6, one after another:&lt;br/&gt;emission(i,k).update(completeGamma, counts of mark k)&lt;br/&gt;one Minuit2 fit each, see the next chart"]
+  end
+  m13["implicit barrier: wait for the slowest thread"]
+  m14["logA = new_logA"]
+  m15{"normalize?"}
+  m16["normalize_transition_matrix&lt;br/&gt;rescale logPi and each row of A to sum to 1"]
+  m17["back to train"]
+
+  m0 --> m1 --> m2
+  m2 -->|yes| m3 --> m4
+  m2 -->|no, as in this run| m4
+  m4 --> m5 --> m6 --> m7
+  m7 -->|yes| m8 --> m9
+  m7 -->|no| m9
+  m9 -->|yes| m5
+  m9 -->|no| m10
+  m10 -->|yes| m11 --> m13
+  m10 -->|no| m12 --> m13
+  m13 --> m14 --> m15
+  m15 -->|yes| m16 --> m17
+  m15 -->|no| m17
+
+  class m3,m4,m5,m6,m8,m11,m12 par
+  style m12 stroke:#dc2626,stroke-width:3px
+</pre>
+      </div>
+      <figcaption>The transition update rebuilds ξ<sub>t</sub>(i,j) = α<sub>t</sub>(i)·a<sub>ij</sub>·b<sub>j</sub>(x<sub>t+1</sub>)·β<sub>t+1</sub>(j) / P(x) from γ and β alone. Because γ<sub>t</sub>(i) = α<sub>t</sub>(i)·β<sub>t</sub>(i) / P(x), neither α nor P(x) has to be kept. That loop costs about 6% of CPU; the emission fits cost about 32%. All threads take the same mix of distributions, so the barrier wait is only 1.1% of CPU.</figcaption>
+    </figure>
+
+    <h3>Inside emission(i,k).update: one Minuit2 fit</h3>
+    <dl class="facts">
+      <div><dt>Fits per iteration</dt><dd>48: 16 negative binomial, 8 beta-negative-binomial, 24 Sichel</dd></div>
+      <div><dt>Share of CPU</dt><dd>Sichel 22.6%, NB 4.7%, BNB 4.5%</dd></div>
+      <div><dt>Hot loop</dt><dd>The bin scan in <code>FCN.h</code>: 26% of all CPU samples</dd></div>
+    </dl>
+    <figure>
+      <div class="chart" role="img" aria-label="Flow chart of one emission update: optional moment-based start for NB, a scan for the largest count, then a Migrad loop where every objective evaluation rebuilds the pmf table and rescans all bins, then accept or reject the new parameters.">
+<pre class="mermaid">
+flowchart TD
+  classDef serial fill:#fde4cf,stroke:#c2410c,color:#3b1405
+
+  u0["emission(i,k).update(completeGamma, counts of mark k)&lt;br/&gt;runs on the thread that owns state i"]
+  u1{"distribution?"}
+  u2["NB: weighted mean and variance&lt;br/&gt;start point for p and r, 2 scans of all bins"]
+  u3{"variance above mean&lt;br/&gt;and r finite?"}
+  u4["keep the old parameters, return"]
+  u5["max = largest count of this mark&lt;br/&gt;1 scan of all bins"]
+  u6["set up Migrad: objective = − Σ_t γ_t · logpmf(x_t)&lt;br/&gt;parameter bounds, at most 300 calls, tolerance 1e-16"]
+  subgraph uMig["Minuit2 Migrad loop"]
+    u7["choose the next θ&lt;br/&gt;finite-difference gradient, line search, Hessian"]
+    u8["precalculate_log_pmf(θ): logpmf(c) for c = 0 … max&lt;br/&gt;NB and BNB: lgamma · Sichel: Bessel K, then a recurrence"]
+    u9["scan all 181,663 bins:&lt;br/&gt;L += γ_t · logpmf(x_t)"]
+    u10{"Migrad stops?"}
+  end
+  u11{"new θ in bounds and&lt;br/&gt;better than the old θ?"}
+  u12["store the new θ&lt;br/&gt;Sichel: rebuild its pmf table"]
+  u13["keep the old θ&lt;br/&gt;Sichel prints Updating Sichel parameters not successful on an exception"]
+
+  u0 --> u1
+  u1 -->|NB| u2 --> u3
+  u3 -->|no| u4
+  u3 -->|yes| u5
+  u1 -->|BNB or Sichel: start from the current θ| u5
+  u5 --> u6 --> u7 --> u8 --> u9 --> u10
+  u10 -->|no: next θ| u7
+  u10 -->|yes: converged or out of calls| u11
+  u11 -->|yes| u12
+  u11 -->|no| u13
+
+  class u2,u5,u7,u8,u9 serial
+  style u9 stroke:#dc2626,stroke-width:3px
+</pre>
+      </div>
+      <figcaption>Every objective evaluation rescans all 181,663 bins, yet the result depends only on the total γ-weight for each count value. Counts in this training set run from 0 to 283, so summing the weights per count once per fit would turn each evaluation into a dot product of at most 284 terms, with an identical result.</figcaption>
+    </figure>
+  </section>
+
+  <footer>
+    <div>Source: <code>baseline/episegmix/HMM/HMM.cpp</code> (train :89, forward :353, backward :377, E_step :399, M_step :420), <code>distribution.cpp</code> (NB :237, BNB :594, Sichel :870), <code>FCN.h</code>.</div>
+    <div>Profile: <code>profiling/episegmix_pilot_K562</code>, perf with DWARF unwinding, 48,167 samples at 249 Hz.</div>
+  </footer>
+</div>
+
+<!-- Standalone copy: the claude.ai viewer renders Mermaid natively; a local browser loads it from jsDelivr. -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"></script>
+<script>
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default', fontFamily: '"IBM Plex Sans", system-ui, sans-serif' });
+</script>
+</body>
+</html>
