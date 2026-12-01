@@ -1,0 +1,76 @@
+machine,date,program,multicore,threads,chromosomes,bins,states,images,cpus,iterations,loglike,train_s,wall_s
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,4,1066866,8,False,2,200,-34910.520,40.0,40.578
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,4,1066866,8,False,2,200,-34910.520,5.4,5.964
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,4,1066866,8,False,2,200,-34910.520,43.5,43.873
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,1,4,1066866,8,False,2,200,-34911.645,35.2,35.679
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,1,4,1066866,8,False,2,200,-34911.645,5.7,6.224
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,2,4,1066866,8,False,2 3,200,-34911.645,21.1,21.390
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,2,4,1066866,8,False,2 3,200,-34911.645,3.1,3.664
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,3,4,1066866,8,False,2 3 1,200,-34911.645,19.4,19.619
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,3,4,1066866,8,False,2 3 1,200,-34911.645,2.8,3.429
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,4,4,1066866,8,False,2 3 1 0,200,-34911.645,14.1,14.337
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,4,4,1066866,8,False,2 3 1 0,200,-34911.645,2.0,2.588
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,4,1066866,8,True,2,200,-34910.520,44.9,45.382
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,4,1066866,8,True,2,200,-34910.520,19.1,19.730
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,4,1066866,8,True,2,200,-34910.520,57.4,57.752
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,port-numba,False,1,4,1066866,8,True,2,200,-34910.520,34.2,34.837
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,1,4,1066866,8,True,2,200,-34911.645,39.1,39.530
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,1,4,1066866,8,True,2,200,-34911.645,19.4,19.946
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,2,4,1066866,8,True,2 3,200,-34911.645,26.6,26.851
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,2,4,1066866,8,True,2 3,200,-34911.645,16.7,17.330
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,3,4,1066866,8,True,2 3 1,200,-34911.645,22.0,22.237
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,3,4,1066866,8,True,2 3 1,200,-34911.645,16.5,17.079
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,4,4,1066866,8,True,2 3 1 0,200,-34911.645,17.3,17.596
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,4,4,1066866,8,True,2 3 1 0,200,-34911.645,15.8,16.426
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,1,293088,8,False,2,200,-19825.505,12.6,12.847
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,1,293088,8,False,2,200,-19825.505,1.8,2.234
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,1,293088,8,False,2,200,-19825.505,15.4,15.678
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,1,1,293088,8,False,2,200,-19825.505,10.3,10.550
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,1,1,293088,8,False,2,200,-19825.505,1.8,2.248
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,2,2,526637,8,False,2 3,200,-24583.884,12.3,12.458
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,2,2,526637,8,False,2 3,200,-24583.884,2.2,2.669
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,3,780729,8,False,2,200,-32525.333,30.3,30.662
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,3,780729,8,False,2,200,-32525.333,4.2,4.712
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,3,780729,8,False,2,200,-32525.333,34.2,34.527
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,3,3,780729,8,False,2 3 1,200,-32526.089,11.9,12.114
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,3,3,780729,8,False,2 3 1,200,-32526.089,1.8,2.307
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,4,1066866,12,False,2,200,-33593.081,61.6,62.015
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,4,1066866,12,False,2,200,-33593.081,9.9,10.491
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,4,1066866,12,False,2,200,-33593.081,55.3,55.670
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,4,4,1066866,12,False,2 3 1 0,200,-33131.319,20.1,20.340
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,4,4,1066866,12,False,2 3 1 0,200,-33131.319,3.5,4.023
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,4,1066866,16,False,2,200,-32989.564,108.0,108.477
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,4,1066866,16,False,2,200,-32989.564,20.2,20.750
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,4,1066866,16,False,2,200,-32989.564,68.2,68.584
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,4,4,1066866,16,False,2 3 1 0,200,-33496.079,32.9,33.128
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,4,4,1066866,16,False,2 3 1 0,200,-33496.079,6.4,6.932
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,2,526637,8,False,2,200,-24583.680,24.1,24.531
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,2,526637,8,False,2,200,-24583.680,2.8,3.305
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,2,526637,8,False,2,200,-24583.680,24.0,24.284
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,False,1,4,1066866,4,False,2,200,-34913.952,15.9,16.341
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,False,1,4,1066866,4,False,2,200,-34913.952,2.7,3.332
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numpy,False,1,4,1066866,4,False,2,200,-34913.952,33.9,34.264
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java,True,4,4,1066866,4,False,2 3 1 0,200,-34913.975,8.3,8.549
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,tensor-numba,True,4,4,1066866,4,False,2 3 1 0,200,-34913.975,1.2,1.768
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,4,1066866,8,False,2,200,-34910.520,18.3,18.923
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,1,4,1066866,8,False,2,200,-34911.645,20.2,20.674
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,2,4,1066866,8,False,2 3,200,-34911.645,10.9,11.251
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,3,4,1066866,8,False,2 3 1,200,-34911.645,9.2,9.445
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,4,4,1066866,8,False,2 3 1 0,200,-34911.645,6.4,6.702
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,4,1066866,8,True,2,200,-34910.520,21.8,22.316
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,1,4,1066866,8,True,2,200,-34911.645,21.8,22.276
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,2,4,1066866,8,True,2 3,200,-34911.645,13.3,13.565
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,3,4,1066866,8,True,2 3 1,200,-34911.645,11.2,11.498
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,4,4,1066866,8,True,2 3 1 0,200,-34911.645,8.3,8.625
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,1,293088,8,False,2,200,-19825.505,5.5,5.734
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,1,1,293088,8,False,2,200,-19825.505,5.4,5.679
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,2,526637,8,False,2,200,-24583.680,10.6,10.875
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,2,2,526637,8,False,2 3,200,-24583.884,5.5,5.638
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,3,780729,8,False,2,200,-32525.333,15.4,15.788
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,3,3,780729,8,False,2 3 1,200,-32526.089,5.8,6.133
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,4,1066866,4,False,2,200,-34913.952,7.6,7.973
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,4,4,1066866,4,False,2 3 1 0,200,-34913.975,2.3,2.572
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,4,1066866,12,False,2,200,-33593.081,36.4,36.820
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,4,4,1066866,12,False,2 3 1 0,200,-33131.319,11.8,12.120
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,False,1,4,1066866,16,False,2,200,-32989.564,63.7,64.157
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M,2026-11-30,java-tensor,True,4,4,1066866,16,False,2 3 1 0,200,-33496.079,20.1,20.379
