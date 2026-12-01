@@ -15,7 +15,7 @@ implementations/
   tensor-java/             tensor version inside the Java ChromHMM (option -tensor); build.sh
 input/                     the input of every version: bam/, cellmarkfiletable.txt, hg38.txt
 run_pipeline.sh            runs the pipeline with every version, one section each, with and without images
-plot_pipeline.py           end-to-end plot of the last run, both variants side by side: out/end_to_end.png
+plot_pipeline.py           end-to-end plot of the last run, 1 or 4 threads x with or without images: out/end_to_end.png
 out/with-images/<version>/ results with ChromHMM's per-iteration images: binary/, model/, segmentation/, logs, times
 out/no-images/<version>/   the same run with -noimage
 benchmarks/                scaling benchmarks (threads, chromosomes, states) and E-step timings

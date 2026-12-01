@@ -1,14 +1,15 @@
-# plot_pipeline.py - the end-to-end time of every version that run_pipeline.sh ran, with and without the images:
-# two bar plots side by side (out/with-images/ and out/no-images/), one bar per version split into its three steps
-# (binarization, training, segmentation), each labelled with its time and its speedup over the original ChromHMM
-# of the same plot. Saved as out/end_to_end.png.
-# Both plots list the versions in the same order, from the fastest without images (top) to the slowest; below a
-# dotted line come the baselines, the Python port and, always the bottom bar, the original ChromHMM (java).
+# plot_pipeline.py - the end-to-end time of every version that run_pipeline.sh ran, as a 2 x 2 grid of bar plots:
+#   rows     the versions on one thread, then the versions trained on 4 threads (-p 4)
+#   columns  without the images (out/no-images/), then with them (out/with-images/)
+# One bar per version, split into its three steps (binarization, training, segmentation), labelled with its time and
+# its speedup over the baseline of its row in the same column: the original ChromHMM (java) on one thread, the
+# original ChromHMM on 4 threads (java-p4) for -p 4. Saved as out/end_to_end.png.
+# In each row the versions go from the fastest without images (top) to the slowest; below a dotted line come the
+# baselines (the Python port, then the original ChromHMM, always the bottom bar).
 # Under the title it describes the input, read from input/ and from the binary files in out/: the mark and cell
 # names of input/cellmarkfiletable.txt, the chromosomes and their bins, and the alignment the BAM files were cut
 # from (from their samtools header).
-# It also prints the times, and whether each version's segmentation is identical to Java's (java for the default
-# training, java-p4 for the versions trained with -p 4, in the same variant).
+# It also prints the times, and whether each version's segmentation is identical to that of its row's original.
 #
 # Run from the repository root, after run_pipeline.sh:   python3 plot_pipeline.py
 
@@ -25,18 +26,25 @@ from matplotlib.patches import Patch
 
 OUT = 'out'
 INPUT = 'input'
-# the two runs of every version, side by side
-VARIANTS = [('with-images', 'With images'), ('no-images', 'Without images (-noimage)')]
+# the two runs of every version, side by side: without the images on the left
+VARIANTS = [('no-images', 'without images (-noimage)'), ('with-images', 'with images')]
+# the rows: versions on one thread, versions on 4 threads (-p 4, the folder names end in -p4)
+GROUPS = [('single', '1 thread'), ('p4', '4 threads (-p 4)')]
+# each row's original ChromHMM, the baseline of its speedups
+ORIGINAL = {'single': 'java', 'p4': 'java-p4'}
+# below the dotted line, in this order: the baselines, the original ChromHMM last
+BASELINES = {'single': ['port-python', 'port-numba', 'java'], 'p4': ['java-p4']}
+NAME = {'java': 'Original ChromHMM (Java)', 'java-p4': 'Original ChromHMM (Java, -p 4)'}   # other versions: folder
 # the versions in the order of run_pipeline.sh; any other folder with times comes after them
 ORDER = ['java', 'java-p4', 'port-python', 'port-numba', 'tensor-numpy', 'tensor-numba', 'tensor-numba-p4',
          'tensor-java', 'tensor-java-p4']
 STEPS = [('binarize', 'Binarization'), ('learnmodel', 'Training'), ('segmentation', 'Segmentation')]
 COLOR = {'binarize': '#257de0', 'learnmodel': '#f47230', 'segmentation': '#00b894'}
 INK, GRID = '#000000', '#e7e7e7'    # text, frames and dividers in black; light vertical gridlines
-ORIGINAL = 'java'
-NAME = {ORIGINAL: 'Original ChromHMM (Java)'}    # names in the plot; the other versions keep their folder's
-# below the dotted line, in this order: the baselines, the original ChromHMM last
-BASELINES = ['port-python', 'port-numba', ORIGINAL]
+
+
+def groupOf(szversion):
+    return 'p4' if szversion.endswith('-p4') else 'single'
 
 
 def readTime(szvariant, szversion, szstep):
@@ -132,86 +140,107 @@ def main():
         raise SystemExit('no complete run in %s/: run run_pipeline.sh first' % OUT)
     total = {v: {szversion: sum(steps.values()) for szversion, steps in times[v].items()} for v, _ in variants}
 
-    # one order for both plots: fastest first by the time without images (else with), then the baselines
-    versions = list(dict.fromkeys(szversion for v, _ in variants for szversion in times[v]))
-
+    # the versions of each row, the same order in both columns: fastest first by the time without images (else
+    # with), then the baselines
     def key(szversion):
         return next(total[v][szversion] for v in ('no-images', 'with-images') if v in total and szversion in total[v])
-    versions = sorted((v for v in versions if v not in BASELINES), key=key) + [v for v in BASELINES if v in versions]
+    allversions = list(dict.fromkeys(szversion for v, _ in variants for szversion in times[v]))
+    rows = []
+    for szgroup, szgrouplabel in GROUPS:
+        mine = [v for v in allversions if groupOf(v) == szgroup]
+        if mine:
+            ordered = sorted((v for v in mine if v not in BASELINES[szgroup]), key=key) + \
+                [v for v in BASELINES[szgroup] if v in mine]
+            rows.append((szgroup, szgrouplabel, ordered))
+
+    def speedup(szvariant, szgroup, szversion):
+        szoriginal = ORIGINAL[szgroup]
+        if szversion == szoriginal or szoriginal not in total[szvariant]:
+            return None
+        return total[szvariant][szoriginal] / total[szvariant][szversion]
 
     lines = describeInput()
     print('\n'.join(lines))
-    for szvariant, szlabel in variants:
-        print('\n%s\n%-18s %12s %10s %14s %10s %9s   %s' % (szlabel, 'version', 'binarize (s)', 'train (s)',
-                                                          'segment (s)', 'total (s)', 'speedup', 'segmentation'))
-        for szversion in versions:
-            if szversion not in times[szvariant]:
-                continue
-            steps = times[szvariant][szversion]
-            szreference = 'java-p4' if szversion.endswith('-p4') else 'java'
-            beds, refbeds = segmentations(szvariant, szversion), segmentations(szvariant, szreference)
-            if szversion == szreference:
-                szsame = 'reference'
-            elif beds and [os.path.basename(f) for f in beds] == [os.path.basename(f) for f in refbeds]:
-                bsame = all(filecmp.cmp(a, b, shallow=False) for a, b in zip(beds, refbeds))
-                szsame = ('identical to ' if bsame else 'DIFFERS from ') + szreference
-            else:
-                szsame = '-'
-            dspeedup = total[szvariant][ORIGINAL] / total[szvariant][szversion] if ORIGINAL in total[szvariant] else 0
-            print('%-18s %12.1f %10.1f %14.1f %10.1f %8.1fx   %s' % (
-                szversion, steps['binarize'], steps['learnmodel'], steps['segmentation'], total[szvariant][szversion],
-                dspeedup, szsame))
+    for szgroup, szgrouplabel, versions in rows:
+        for szvariant, szlabel in variants:
+            print('\n%s, %s\n%-18s %12s %10s %14s %10s %9s   %s' % (
+                szgrouplabel, szlabel, 'version', 'binarize (s)', 'train (s)', 'segment (s)', 'total (s)',
+                'speedup', 'segmentation'))
+            for szversion in versions:
+                if szversion not in times[szvariant]:
+                    continue
+                steps = times[szvariant][szversion]
+                szreference = ORIGINAL[szgroup]
+                beds, refbeds = segmentations(szvariant, szversion), segmentations(szvariant, szreference)
+                if szversion == szreference:
+                    szsame = 'reference'
+                elif beds and [os.path.basename(f) for f in beds] == [os.path.basename(f) for f in refbeds]:
+                    bsame = all(filecmp.cmp(a, b, shallow=False) for a, b in zip(beds, refbeds))
+                    szsame = ('identical to ' if bsame else 'DIFFERS from ') + szreference
+                else:
+                    szsame = '-'
+                dspeedup = speedup(szvariant, szgroup, szversion)
+                print('%-18s %12.1f %10.1f %14.1f %10.1f %9s   %s' % (
+                    szversion, steps['binarize'], steps['learnmodel'], steps['segmentation'],
+                    total[szvariant][szversion], '%.1fx' % dspeedup if dspeedup else '-', szsame))
 
-    # the two plots side by side, same versions top to bottom and same time axis; the title, the input (one line
-    # each) and the legend above them, placed in inches from the top
-    dwidth = 6.2 * len(variants) + 1.8
-    dheight = 1.45 + 0.2 * len(lines) + 0.42 * len(versions)
-    fig, axes = plt.subplots(1, len(variants), figsize=(dwidth, dheight), dpi=150, sharey=True, sharex=True,
-                             squeeze=False)
-    axes = list(axes[0])
-    fig.subplots_adjust(left=1.9 / dwidth, right=0.97, wspace=0.08, top=1 - (1.3 + 0.2 * len(lines)) / dheight,
-                        bottom=0.55 / dheight)
+    # layout in inches: the header (title, input lines, legend), then each row of boxes with its box titles above
+    # and its time axis below; one box per column, all on the same time axis
+    dlabels, dbox, dgap, dmargin = 2.3, 6.2, 0.55, 0.3
+    dheader = 0.95 + 0.2 * len(lines)
+    dtitle, daxis, dbar = 0.4, 0.62, 0.42
+    dwidth = dlabels + len(variants) * dbox + (len(variants) - 1) * dgap + dmargin
+    dheight = dheader + sum(dtitle + dbar * len(versions) + daxis for _, _, versions in rows)
+    fig = plt.figure(figsize=(dwidth, dheight), dpi=150)
     dmax = max(t for v, _ in variants for t in total[v].values())
-    nbaselines = sum(v in BASELINES for v in versions)
-    for ax, (szvariant, szlabel) in zip(axes, variants):
-        for nrow, szversion in enumerate(versions):
-            if szversion not in times[szvariant]:
-                continue
-            dleft = 0.0
-            for szstep, _ in STEPS:
-                ax.barh(nrow, times[szvariant][szversion][szstep], left=dleft, height=0.55, color=COLOR[szstep],
-                        edgecolor='white', linewidth=1.5)
-                dleft += times[szvariant][szversion][szstep]
-            # the time, and the speedup over the original ChromHMM of this plot
-            sztext = '  %.1f s' % dleft
-            if szversion != ORIGINAL and ORIGINAL in total[szvariant]:
-                sztext += '  (%.1f×)' % (total[szvariant][ORIGINAL] / dleft)
-            ax.text(dleft, nrow, sztext, va='center', ha='left', fontsize=9, color=INK)
-        if 0 < nbaselines < len(versions):
-            # a dotted line between the other versions and the baselines
-            ax.axhline(len(versions) - nbaselines - 0.5, color=INK, linestyle=(0, (1, 2.5)), linewidth=1)
-        ax.set_title(szlabel, loc='left', fontsize=10.5, color=INK, pad=8)
-        ax.set_xlim(0, dmax * 1.3)
-        ax.set_xlabel('Wall time, s', color=INK, fontsize=9.5)
-        for szside in ('top', 'right', 'left', 'bottom'):
-            ax.spines[szside].set_color(INK)
-            ax.spines[szside].set_linewidth(0.8)
-        ax.xaxis.grid(True, color=GRID, linewidth=0.8)
-        ax.set_axisbelow(True)
-        ax.tick_params(colors=INK, labelsize=9)
-        ax.tick_params(axis='y', length=0)
-    axes[0].set_yticks(range(len(versions)))
-    axes[0].set_yticklabels([NAME.get(v, v) for v in versions])
-    axes[0].set_ylim(len(versions) - 0.5, -0.5)
+    dy = dheader
+    for szgroup, szgrouplabel, versions in rows:
+        dy += dtitle
+        dboxheight = dbar * len(versions)
+        nbaselines = sum(v in BASELINES[szgroup] for v in versions)
+        for ncolumn, (szvariant, szlabel) in enumerate(variants):
+            ax = fig.add_axes([(dlabels + ncolumn * (dbox + dgap)) / dwidth, (dheight - dy - dboxheight) / dheight,
+                               dbox / dwidth, dboxheight / dheight])
+            for nrow, szversion in enumerate(versions):
+                if szversion not in times[szvariant]:
+                    continue
+                dleft = 0.0
+                for szstep, _ in STEPS:
+                    ax.barh(nrow, times[szvariant][szversion][szstep], left=dleft, height=0.55, color=COLOR[szstep],
+                            edgecolor='white', linewidth=1.5)
+                    dleft += times[szvariant][szversion][szstep]
+                # the time, and the speedup over this row's original ChromHMM in this column
+                dspeedup = speedup(szvariant, szgroup, szversion)
+                sztext = '  %.1f s' % dleft + ('  (%.1f×)' % dspeedup if dspeedup else '')
+                ax.text(dleft, nrow, sztext, va='center', ha='left', fontsize=9, color=INK)
+            if 0 < nbaselines < len(versions):
+                # a dotted line between the other versions and the baselines
+                ax.axhline(len(versions) - nbaselines - 0.5, color=INK, linestyle=(0, (1, 2.5)), linewidth=1)
+            ax.set_title('%s, %s' % (szgrouplabel, szlabel), loc='left', fontsize=10.5, color=INK, pad=8)
+            ax.set_xlim(0, dmax * 1.3)
+            ax.set_ylim(len(versions) - 0.5, -0.5)
+            ax.set_yticks(range(len(versions)))
+            ax.set_yticklabels([NAME.get(v, v) for v in versions] if ncolumn == 0 else [])
+            ax.set_xlabel('Wall time, s', color=INK, fontsize=9.5)
+            for szside in ('top', 'right', 'left', 'bottom'):
+                ax.spines[szside].set_color(INK)
+                ax.spines[szside].set_linewidth(0.8)
+            ax.xaxis.grid(True, color=GRID, linewidth=0.8)
+            ax.set_axisbelow(True)
+            ax.tick_params(colors=INK, labelsize=9)
+            ax.tick_params(axis='y', length=0)
+        dy += dboxheight + daxis
 
-    fig.text(0.01, 1 - 0.18 / dheight, 'End-to-End Execution of ChromHMM Versions', fontsize=12.5,
+    # the title, the input lines and the legend start at the left edge of the first box
+    dx0 = dlabels / dwidth
+    fig.text(dx0, 1 - 0.18 / dheight, 'End-to-End Execution of ChromHMM Versions', fontsize=12.5,
              weight='semibold', color=INK, va='top')
     for nline, szline in enumerate(lines):
-        fig.text(0.01, 1 - (0.52 + 0.2 * nline) / dheight, szline, fontsize=9, color=INK, va='top')
+        fig.text(dx0, 1 - (0.52 + 0.2 * nline) / dheight, szline, fontsize=9, color=INK, va='top')
     fig.legend(handles=[Patch(color=COLOR[s], label=n) for s, n in STEPS] +
-               [Patch(color='none', label='(×) speedup over the original ChromHMM')],
-               loc='upper left', bbox_to_anchor=(0.005, 1 - (0.55 + 0.2 * len(lines)) / dheight), ncol=4,
-               frameon=False, fontsize=9, labelcolor=INK, handlelength=1.6)
+               [Patch(color='none', label='(×) speedup over the original ChromHMM of its row')],
+               loc='upper left', bbox_to_anchor=(dx0, 1 - (0.55 + 0.2 * len(lines)) / dheight), ncol=4,
+               frameon=False, fontsize=9, labelcolor=INK, handlelength=1.6, borderaxespad=0, borderpad=0)
     szfile = os.path.join(OUT, 'end_to_end.png')
     fig.savefig(szfile, dpi=200, facecolor='white', bbox_inches='tight', pad_inches=0.15)
     print('\nwrote ' + szfile)
