@@ -1,18 +1,19 @@
-# ChromHMM.py - Python port of the ChromHMM functions called by baseline/run_chromhmm.sh.
+# ChromHMM.py - Python port of the ChromHMM functions called by run_pipeline.sh.
 #
 # Only the code paths used by the pipeline are ported, with ChromHMM's default values:
 #   step 2  BinarizeBam       single-end BAM, no control             (Preprocessing.java)
 #   step 3  LearnModel        -init random (seed 999) -nobed         (ChromHMM.java)
 #   step 4  MakeSegmentation  no options                             (ChromHMM.java)
-# Java sources: baseline/chromhmm/edu/mit/compbio/ChromHMM/
+# Java sources: chromhmm/edu/mit/compbio/ChromHMM/
 #
 # Run from the repository root:
-#   python3 baseline/ChromHMM.py BinarizeBam      chromsizes bamdir cellmarkfiletable outputdir
-#   python3 baseline/ChromHMM.py LearnModel       binarydir outputdir numstates
-#   python3 baseline/ChromHMM.py MakeSegmentation modelfile binarydir outputdir
+#   python3 implementations/port/ChromHMM.py BinarizeBam      chromsizes bamdir cellmarkfiletable outputdir
+#   python3 implementations/port/ChromHMM.py LearnModel       [-noimage] binarydir outputdir numstates
+#   python3 implementations/port/ChromHMM.py MakeSegmentation modelfile binarydir outputdir
 #
 # Option --numba-jit=yes|no (default yes, anywhere on the command line): forwardBackward, the loop
 # over every bin, is compiled with numba, or runs as plain Python (same results, much slower).
+# Option -noimage (LearnModel, as Java's -noimage): the emission and transition images are not written.
 #
 # Small sums are written as plain loops in the same order as the Java code, so the results
 # match ChromHMM's up to the last digits.
@@ -324,9 +325,11 @@ def forwardBackward(obs, traindataObservedValues, traindataNotMissing, emissionp
 
 class ChromHMM:
 
-    def __init__(self, szinputdir, szoutputdir, numstates=0, nseed=None, szInitFile=None):
+    def __init__(self, szinputdir, szoutputdir, numstates=0, nseed=None, szInitFile=None, bprintimage=True):
         # Steps 3 and 4: constructor (ChromHMM.java:732 for LearnModel, ChromHMM.java:888 for MakeSegmentation).
-        # LearnModel gives numstates and the seed, MakeSegmentation gives the model file.
+        # LearnModel gives numstates and the seed, MakeSegmentation gives the model file; bprintimage is False
+        # with -noimage.
+        self.bprintimage = bprintimage
         self.szinputdir = szinputdir
         self.szoutputdir = szoutputdir
         self.numstates = numstates
@@ -531,8 +534,9 @@ class ChromHMM:
             self.makeColOrdering()
             self.printTransitionTable(niteration)
             self.printEmissionTable(niteration)
-            self.printEmissionImage(niteration)
-            self.printTransitionImage(niteration)
+            if self.bprintimage:
+                self.printEmissionImage(niteration)
+                self.printTransitionImage(niteration)
             self.printParametersToFile(niteration)
 
             dtimechange = time.time() - ltimeitr
@@ -773,9 +777,12 @@ if __name__ == '__main__':
         makeBinaryDataFromBed(args[1], args[2], args[3], args[4])
 
     elif szcommand == 'LearnModel':
-        # Step 3: LearnModel binarydir outputdir numstates   (= Java -init random -nobed, seed 999)
+        # Step 3: LearnModel [-noimage] binarydir outputdir numstates   (= Java -init random -nobed, seed 999)
+        bprintimage = (args[1] != '-noimage')
+        if not bprintimage:
+            del args[1]
         os.makedirs(args[2], exist_ok=True)
-        theHMM = ChromHMM(args[1], args[2], numstates=int(args[3]), nseed=999)
+        theHMM = ChromHMM(args[1], args[2], numstates=int(args[3]), nseed=999, bprintimage=bprintimage)
         theHMM.buildModel()
 
     elif szcommand == 'MakeSegmentation':

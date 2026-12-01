@@ -1,15 +1,16 @@
 # bench_estep.py - times one E-step (forward-backward on every chromosome, with LearnModel's starting
-# parameters, seed 999) for the port (baseline/ChromHMM.py) and the tensor version (tensor/ChromHMM.py) on 1, 2
+# parameters, seed 999) for the port (implementations/port/ChromHMM.py) and the tensor version (implementations/tensor/ChromHMM.py) on 1, 2
 # and 4 threads, and checks that they give the same log-likelihood and expected counts. With more than one
 # thread the chromosomes run in parallel, one per thread, as in LearnModel -p (Java's multicore scheme).
 #
-# Run from the repository root, after baseline/run_chromhmm.sh (it reads chromhmm_run_py/binary):
-#   python3 tensor/bench_estep.py                  port compiled with numba, tensor as NumPy and with numba
-#   python3 tensor/bench_estep.py --port-python    also the port as plain Python, on one thread (about a minute)
-# For steady timings give each thread its own fast core:  taskset -c 0-3 python3 tensor/bench_estep.py
+# Run from the repository root, after run_pipeline.sh (it reads the binary files of out/<variant>/<version>/binary):
+#   python3 benchmarks/bench_estep.py                  port compiled with numba, tensor as NumPy and with numba
+#   python3 benchmarks/bench_estep.py --port-python    also the port as plain Python, on one thread (about a minute)
+# For steady timings give each thread its own fast core:  taskset -c 0-3 python3 benchmarks/bench_estep.py
 
 import concurrent.futures
 import functools
+import glob
 import importlib.util
 import os
 import sys
@@ -30,13 +31,13 @@ def load(name, szfile):
     return module
 
 
-port = load('port', '../baseline/ChromHMM.py')
-tensor = load('tensor', 'ChromHMM.py')
+port = load('port', '../implementations/port/ChromHMM.py')
+tensor = load('tensor', '../implementations/tensor/ChromHMM.py')
 tensor.jitCompile()
 # the port's options, plus nogil as the tensor kernels, so that threads run it at the same time
 portForwardBackwardJit = numba.njit(error_model='numpy', nogil=True)(port.forwardBackward)
 
-theHMM = tensor.ChromHMM(os.path.join(HERE, '../chromhmm_run_py/binary'), None, numstates=8, nseed=999)
+theHMM = tensor.ChromHMM(sorted(glob.glob(os.path.join(HERE, '../out/*/*/binary')))[0], None, numstates=8, nseed=999)
 theHMM.randomlyInitializeParams()
 observed = theHMM.traindataObservedIndex
 values, notmissing = theHMM.traindataObservedValues, theHMM.traindataNotMissing

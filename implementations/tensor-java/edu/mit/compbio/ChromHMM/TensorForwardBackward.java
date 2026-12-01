@@ -1,7 +1,7 @@
 package edu.mit.compbio.ChromHMM;
 
 /**
- * The tensor forward-backward of tensor/ChromHMM.py (its numba kernels bricksJit, forwardJit and backwardJit),
+ * The tensor forward-backward of implementations/tensor/ChromHMM.py (its numba kernels bricksJit, forwardJit and backwardJit),
  * in Java, for LearnModel and MakeSegmentation with -tensor. Same results as ChromHMM's forward-backward up to
  * rounding: the sums are taken in a different order.
  *

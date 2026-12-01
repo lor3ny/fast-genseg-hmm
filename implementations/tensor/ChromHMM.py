@@ -1,10 +1,10 @@
-# ChromHMM.py - tensor formulation of the Python ChromHMM port (baseline/ChromHMM.py), steps 3 and 4.
+# ChromHMM.py - tensor formulation of the Python ChromHMM port (implementations/port/ChromHMM.py), steps 3 and 4.
 #
 # Same commands, settings and output files as the port:
-#   step 3  python3 tensor/ChromHMM.py LearnModel [-d convergedelta] [-noimage] [-p maxprocessors]
+#   step 3  python3 implementations/tensor/ChromHMM.py LearnModel [-d convergedelta] [-noimage] [-p maxprocessors]
 #                                                 binarydir outputdir numstates   (-init random, seed 999, -nobed)
-#   step 4  python3 tensor/ChromHMM.py MakeSegmentation modelfile binarydir outputdir
-# Step 2 (BinarizeBam) is unchanged: the binary files come from baseline/ChromHMM.py.
+#   step 4  python3 implementations/tensor/ChromHMM.py MakeSegmentation modelfile binarydir outputdir
+# Step 2 (BinarizeBam) is unchanged: the binary files come from implementations/port/ChromHMM.py.
 #
 # Option --numba-jit=yes|no (default yes, anywhere on the command line, as in the port): the tensor
 # forward-backward runs as loops compiled with numba, or as NumPy array operations (same results, slower).
@@ -201,7 +201,7 @@ def observedSums(obs, gamma, numcombo):
 
 def forwardBackward(obs, runs, emissionproducts, probinit, transitionprobs, alpha, beta, gamma,
                     gammaObservedSum=None, sxi=None):
-    # Tensor counterpart of forwardBackward in baseline/ChromHMM.py. Fills alpha, beta and gamma (posterior of
+    # Tensor counterpart of forwardBackward in implementations/port/ChromHMM.py. Fills alpha, beta and gamma (posterior of
     # each state in each bin), adds the posterior sums per combination to gammaObservedSum and the expected
     # transitions to sxi when they are given, and returns log P(chromosome).
     bricks = buildBricks(emissionproducts, transitionprobs, runs[0], runs[2])
@@ -427,7 +427,7 @@ def forwardBackwardJit(obs, runs, emissionproducts, probinit, transitionprobs, a
 
 def jitCompile(bcache=False):
     # Compiles the three loop kernels with numba, with the port's options. Without it they run as plain Python.
-    # The command line keeps the compiled code in tensor/__pycache__ (bcache=True, as the port). A cache entry
+    # The command line keeps the compiled code in implementations/tensor/__pycache__ (bcache=True, as the port). A cache entry
     # records the module's name, so tests and benchmarks, which load this file under another name, compile anew.
     # nogil: the kernels release Python's lock, so the threads of -p run them at the same time.
     import numba

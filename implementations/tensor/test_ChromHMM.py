@@ -1,10 +1,12 @@
-# Checks that the tensor forward-backward (tensor/ChromHMM.py), as NumPy operations and as loops compiled with
-# numba, gives the port's results (baseline/ChromHMM.py) up to rounding: log-likelihood, forward variables,
+# Checks that the tensor forward-backward (implementations/tensor/ChromHMM.py), as NumPy operations and as loops compiled with
+# numba, gives the port's results (implementations/port/ChromHMM.py) up to rounding: log-likelihood, forward variables,
 # posteriors, posterior sums per observation combination and expected transitions. Also checks the multicore
 # training (LearnModel -p) against the single-thread one.
-# Run from the repository root:   python3 -m pytest tensor/test_ChromHMM.py
+# Run from the repository root:   python3 -m pytest implementations/tensor/test_ChromHMM.py
+# The tests on real data read the binary files of a pipeline run (out/<variant>/<version>/binary, run_pipeline.sh).
 
 import copy
+import glob
 import importlib.util
 import os
 
@@ -21,7 +23,7 @@ def load(name, szfile):
     return module
 
 
-port = load('port', '../baseline/ChromHMM.py')
+port = load('port', '../port/ChromHMM.py')
 tensor = load('tensor', 'ChromHMM.py')
 numba = pytest.importorskip('numba')
 tensor.jitCompile()
@@ -100,9 +102,9 @@ def test_epsilon_emissions(backend):
 @pytest.mark.parametrize('backend', BACKENDS)
 def test_chromosome(backend):
     # chr21 of the H3K4me3 binary files, with the random starting parameters of LearnModel (seed 999)
-    szinputdir = os.path.join(HERE, '../chromhmm_run_py/binary')
+    szinputdir = (sorted(glob.glob(os.path.join(HERE, '../../out/*/*/binary'))) or [''])[0]
     if not os.path.isdir(szinputdir):
-        pytest.skip('run baseline/run_chromhmm.sh first')
+        pytest.skip('run run_pipeline.sh first')
     theHMM = tensor.ChromHMM(szinputdir, None, numstates=8, nseed=999)
     theHMM.randomlyInitializeParams()
     nseq = theHMM.chromSeq.index('chr21')
@@ -115,9 +117,9 @@ def test_chromosome(backend):
 @pytest.fixture(scope='module')
 def binaryHMM():
     # the H3K4me3 binary files, read once; LearnModel's seed (999) also fixes the order of the chromosomes
-    szinputdir = os.path.join(HERE, '../chromhmm_run_py/binary')
+    szinputdir = (sorted(glob.glob(os.path.join(HERE, '../../out/*/*/binary'))) or [''])[0]
     if not os.path.isdir(szinputdir):
-        pytest.skip('run baseline/run_chromhmm.sh first')
+        pytest.skip('run run_pipeline.sh first')
     return tensor.ChromHMM(szinputdir, None, numstates=8, nseed=999)
 
 

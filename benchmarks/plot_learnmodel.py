@@ -1,9 +1,9 @@
-# plot_learnmodel.py - line plots of the LearnModel times that tensor/bench_learnmodel.py writes to a CSV file.
+# plot_learnmodel.py - line plots of the LearnModel times that benchmarks/bench_learnmodel.py writes to a CSV file.
 #
 # Run from the repository root:
-#   python3 tensor/plot_learnmodel.py results.csv [more.csv ...] outputdir
+#   python3 benchmarks/plot_learnmodel.py results.csv [more.csv ...] outputdir
 # for example
-#   python3 tensor/plot_learnmodel.py tensor/results/learnmodel.csv tensor/results
+#   python3 benchmarks/plot_learnmodel.py benchmarks/results/learnmodel.csv benchmarks/results
 # Writes these .png files (one set per machine when the CSV files hold several, the CPU model in the file name):
 #   learnmodel_threads      time against threads (-p) on all chromosomes, with the one-thread runs as reference lines
 #   learnmodel_chromosomes  time against the number of chromosomes (-p with one thread per chromosome)
@@ -29,13 +29,13 @@ NUMSTATES = 8    # states of the thread and chromosome plots (else the most comm
 # one colour per program, the same in every plot: the baselines in greys (Java dark, the port light), the tensor
 # formulation in Java in orange, in Python in blue (numba) and light blue (NumPy).
 # Line style: solid = -p (multicore), dashed = one thread.
-COLOR = {'java': '#666666', 'java-tensor': '#f47230', 'port-numba': '#a3a3a3', 'tensor-numpy': '#84b9f3',
+COLOR = {'java': '#666666', 'tensor-java': '#f47230', 'port-numba': '#a3a3a3', 'tensor-numpy': '#84b9f3',
          'tensor-numba': '#257de0'}
-NAME = {'java': 'Java', 'java-tensor': 'Java tensor', 'port-numba': 'Port numba', 'tensor-numpy': 'Tensor NumPy',
+NAME = {'java': 'Java', 'tensor-java': 'Tensor Java', 'port-numba': 'Port numba', 'tensor-numpy': 'Tensor NumPy',
         'tensor-numba': 'Tensor numba'}
-ORDER = ['java', 'java-tensor', 'port-numba', 'tensor-numpy', 'tensor-numba']
+ORDER = ['java', 'tensor-java', 'port-numba', 'tensor-numpy', 'tensor-numba']
 # the tensor versions whose speedup over Java the titles and the speedup plot give
-TENSORS = ['java-tensor', 'tensor-numba']
+TENSORS = ['tensor-java', 'tensor-numba']
 INK, INK2, GRID, AXIS = '#191919', '#666666', '#e7e7e7', '#c2c2c2'
 KEY = ('machine', 'program', 'multicore', 'threads', 'chromosomes', 'states', 'images')
 
@@ -346,5 +346,5 @@ def main(szfiles, szoutdir):
 
 if __name__ == '__main__':
     if len(sys.argv) < 3:
-        sys.exit('usage: python3 tensor/plot_learnmodel.py results.csv [more.csv ...] outputdir')
+        sys.exit('usage: python3 benchmarks/plot_learnmodel.py results.csv [more.csv ...] outputdir')
     main(sys.argv[1:-1], sys.argv[-1])

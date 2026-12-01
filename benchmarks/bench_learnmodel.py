@@ -1,18 +1,18 @@
 # bench_learnmodel.py - times LearnModel end to end (the whole command: start-up, loading the binary files, every
 # EM iteration and the files it rewrites) for the Java ChromHMM (as released, and with the tensor forward-backward
-# of tensor/java/), the Python port and the tensor ChromHMM, over thread counts (-p), numbers of chromosomes and
+# of implementations/tensor-java/), the Python port and the tensor ChromHMM, over thread counts (-p), numbers of chromosomes and
 # numbers of states, with and without the images. Each run adds one row to a CSV file, from which
-# tensor/plot_learnmodel.py draws the line plots.
+# benchmarks/plot_learnmodel.py draws the line plots.
 #
-# Run from the repository root, after baseline/run_chromhmm.sh and tensor/java/build.sh:
-#   python3 tensor/bench_learnmodel.py binarydir workdir results.csv
+# Run from the repository root, after run_pipeline.sh (for out/no-images/java/binary) and implementations/tensor-java/build.sh:
+#   python3 benchmarks/bench_learnmodel.py binarydir workdir results.csv
 # for example
-#   python3 tensor/bench_learnmodel.py chromhmm_run_py/binary /tmp/bench_learnmodel tensor/results/learnmodel.csv
+#   python3 benchmarks/bench_learnmodel.py out/no-images/java/binary /tmp/bench_learnmodel benchmarks/results/learnmodel.csv
 # A run already in results.csv (same machine, program and settings) is skipped: an interrupted benchmark resumes
 # where it stopped, and after a change to the lists below only the new runs are made. workdir receives the binary
 # directories with the first 1, 2, ... chromosomes (links to binarydir), and the model and log of every run.
 #
-# Every run has the settings of baseline/run_chromhmm.sh (-init random, seed 999, -nobed) except the stopping rule:
+# Every run has the settings of run_pipeline.sh (-init random, seed 999, -nobed) except the stopping rule:
 # Java and the tensor versions get -d CONVERGEDELTA, by default -1, so they always run the 200 iterations and runs of
 # every size do the same work (ChromHMM's own rule, a log-likelihood change below 0.001, stops some runs after
 # 27 iterations and others after 200). The port has no -d and keeps ChromHMM's rule; the CSV records the iterations.
@@ -39,12 +39,12 @@ CONVERGEDELTA = -1
 
 # each program's command line up to LearnModel's options
 PROGRAMS = {
-    'java':         ['java', '-Xmx8000M', '-jar', 'baseline/chromhmm/ChromHMM.jar', 'LearnModel'],
-    # Java ChromHMM with the tensor forward-backward (build it first: tensor/java/build.sh)
-    'java-tensor':  ['java', '-Xmx8000M', '-jar', 'tensor/java/ChromHMM.jar', 'LearnModel', '-tensor'],
-    'port-numba':   ['python3', 'baseline/ChromHMM.py', '--numba-jit=yes', 'LearnModel'],
-    'tensor-numpy': ['python3', 'tensor/ChromHMM.py', '--numba-jit=no', 'LearnModel'],
-    'tensor-numba': ['python3', 'tensor/ChromHMM.py', '--numba-jit=yes', 'LearnModel'],
+    'java':         ['java', '-Xmx8000M', '-jar', 'chromhmm/ChromHMM.jar', 'LearnModel'],
+    # Java ChromHMM with the tensor forward-backward (build it first: implementations/tensor-java/build.sh)
+    'tensor-java':  ['java', '-Xmx8000M', '-jar', 'implementations/tensor-java/ChromHMM.jar', 'LearnModel', '-tensor'],
+    'port-numba':   ['python3', 'implementations/port/ChromHMM.py', '--numba-jit=yes', 'LearnModel'],
+    'tensor-numpy': ['python3', 'implementations/tensor/ChromHMM.py', '--numba-jit=no', 'LearnModel'],
+    'tensor-numba': ['python3', 'implementations/tensor/ChromHMM.py', '--numba-jit=yes', 'LearnModel'],
 }
 FIELDS = ['machine', 'date', 'program', 'multicore', 'threads', 'chromosomes', 'bins', 'states', 'images', 'cpus',
           'iterations', 'loglike', 'train_s', 'wall_s']
@@ -68,16 +68,16 @@ def machineName():
 def runList(numchromosomes):
     # One tuple per run: (program, multicore, threads, chromosomes, states, images). multicore False is the default
     # training (incremental EM on one thread), True is -p threads (standard Baum-Welch, one chromosome per thread,
-    # Java, Java tensor and tensor numba). The port has neither -p nor -noimage: it runs only as the pipeline does.
+    # Java, tensor-java and tensor numba). The port has neither -p nor -noimage: it runs only as the pipeline does.
     maxthreads = min(numchromosomes, len(CPUS)) if CPUS else numchromosomes
 
     def onethread(nchromosomes, numstates, bimages):
-        programs = ['java', 'java-tensor', 'tensor-numba', 'tensor-numpy'] + (['port-numba'] if bimages else [])
+        programs = ['java', 'tensor-java', 'tensor-numba', 'tensor-numpy'] + (['port-numba'] if bimages else [])
         return [(program, False, 1, nchromosomes, numstates, bimages) for program in programs]
 
     def multicore(nthreads, nchromosomes, numstates, bimages):
         return [(program, True, nthreads, nchromosomes, numstates, bimages)
-                for program in ('java', 'java-tensor', 'tensor-numba')]
+                for program in ('java', 'tensor-java', 'tensor-numba')]
 
     runs = []
     for bimages in (False, True):
@@ -189,5 +189,5 @@ def main(szbinarydir, szworkdir, szresults):
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:
-        sys.exit('usage: python3 tensor/bench_learnmodel.py binarydir workdir results.csv')
+        sys.exit('usage: python3 benchmarks/bench_learnmodel.py binarydir workdir results.csv')
     main(*sys.argv[1:])
