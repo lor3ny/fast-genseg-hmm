@@ -1,4 +1,0 @@
-cell1	mark1	H1hesc_H3K4me3_chr19.bam
-cell1	mark1	H1hesc_H3K4me3_chr21.bam
-cell1	mark1	H1hesc_H3K4me3_chr22.bam
-cell1	mark1	H1hesc_H3K4me3_chrY.bam
