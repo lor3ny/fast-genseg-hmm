@@ -1,0 +1,991 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Original vs tensor-java</title>
+<style>
+:root { --bg:#fff; --fg:#111; --muted:#555; --line:#ddd; --code:#fafafa; --dim:#a3a3a3; --num:#999; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#141414; --fg:#eee; --muted:#aaa; --line:#333; --code:#1c1c1c; --dim:#5f5f5f; --num:#666; }
+}
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+main { padding:16px 24px 60px; max-width:1900px; margin:auto; }
+h1 { font-size:24px; margin:8px 0 4px; }
+h2 { font-size:19px; margin:32px 0 8px; }
+h3 { font-size:16px; margin:0 0 4px; display:flex; align-items:center; gap:8px; }
+p { margin:4px 0 10px; max-width:1100px; }
+.chip { display:inline-block; min-width:20px; padding:0 6px; border-radius:10px; color:#fff; font-size:12px;
+        text-align:center; font-weight:600; }
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.head { position:sticky; top:0; background:var(--bg); z-index:2; padding:8px 0; border-bottom:1px solid var(--line);
+        font-weight:600; }
+.phase { border-left:5px solid var(--c); padding:10px 0 14px 14px; margin:18px 0; }
+.cell { min-width:0; }
+pre { margin:0; background:var(--code); border:1px solid var(--line); border-radius:6px; padding:8px 0;
+       font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x:auto; }
+pre > div { padding:0 10px; white-space:pre; }
+pre .n { display:inline-block; width:3.4em; color:var(--num); user-select:none; }
+pre b { font-weight:600; color:#7c3aed; }
+pre i { color:#15803d; font-style:normal; }
+@media (prefers-color-scheme: dark) { pre b { color:#c4b5fd; } pre i { color:#86efac; } }
+pre .d, pre .d b, pre .d i { color:var(--dim); }
+.gap { color:var(--num); text-align:center; }
+.none { border:1px dashed var(--line); border-radius:6px; padding:16px; color:var(--muted); text-align:center; }
+pre.pseudo { padding:10px 0; font-size:13px; }
+pre.pseudo > div { padding-left:10px; }
+table { border-collapse:collapse; margin:8px 0; }
+td, th { border:1px solid var(--line); padding:4px 10px; text-align:left; vertical-align:top; }
+table.vars { font-size:14px; width:100%; }
+table.vars td.sym { white-space:nowrap; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+table.vars tr.grp td { font-weight:600; background:var(--code); }
+table.vars code { font-size:12.5px; }
+@media (max-width:900px) { .cols { grid-template-columns:1fr; } main { padding:16px; } }
+</style>
+</head>
+<body><main>
+<h1>Original ChromHMM vs tensor-java: the forward-backward</h1>
+<p>Left: the original forward-backward of one chromosome in <code>trainParameters</code>
+(<code>chromhmm/.../ChromHMM.java</code>). Right: the whole tensor kernel that replaces it with <code>-tensor</code>
+(<code>implementations/tensor-java/.../TensorForwardBackward.java</code>). Both are complete and unedited, with their
+real line numbers, split into the same phases; each phase says what changes. The M-step after it is untouched:
+both sides leave the same posterior sums G and expected transitions xi.</p>
+<p><span style="color:var(--dim)">Dimmed lines</span> are branches the default run does not take: the
+<code>-scalebeta</code> and <code>-scaleemissions</code> options (off by default; with them, <code>-tensor</code> falls
+back to the original) and the sparse shortcuts, which skip zero transitions but compute the same sums.</p>
+<p><span class="chip" style="background:#7c3aed">0</span> Runs of identical bins &nbsp; <span class="chip" style="background:#0891b2">1</span> Precomputation &nbsp; <span class="chip" style="background:#2563eb">2</span> Forward pass, first bin &nbsp; <span class="chip" style="background:#16a34a">3</span> Forward pass, all other bins &nbsp; <span class="chip" style="background:#ca8a04">4</span> Backward pass, last bin &nbsp; <span class="chip" style="background:#ea580c">5</span> Backward pass: beta (and alpha) inside the chromosome &nbsp; <span class="chip" style="background:#dc2626">6</span> Posteriors &nbsp; <span class="chip" style="background:#db2777">7</span> Expected transitions &nbsp; <span class="chip" style="background:#475569">8</span> Move to the previous bin / run &nbsp; </p>
+
+<h2>The algorithm in one view</h2>
+<p>T bins, N states, R runs (T = 1.07 M, N = 8, R = 12,480 here). The colours mark the phases below.</p>
+<div class="cols">
+  <div><b>Original</b> (per bin)<pre class="pseudo"><div style="border-left:4px solid #2563eb">alpha[0] = normalise(&pi; &#8728; b[o<sub>0</sub>])</div>
+<div style="border-left:4px solid #0891b2">A<sup>T</sup> = transpose(A)</div>
+<div style="border-left:4px solid #16a34a"><b>for</b> t = 1 .. T-1:                     <i>// T-1 steps, each needs the previous</i></div>
+<div style="border-left:4px solid #16a34a">    alpha[t] = normalise((A<sup>T</sup> alpha[t-1]) &#8728; b[o<sub>t</sub>])     <i>N&sup2;</i></div>
+<div style="border-left:4px solid #ca8a04">beta = 1/N</div>
+<div style="border-left:4px solid #ca8a04">gamma[T-1] = normalise(alpha[T-1] &#8728; beta)</div>
+<div style="border-left:4px solid #ea580c"><b>for</b> t = T-2 .. 0:                     <i>// T-1 steps, each needs the previous</i></div>
+<div style="border-left:4px solid #ea580c">    w    = beta &#8728; b[o<sub>t+1</sub>]</div>
+<div style="border-left:4px solid #ea580c">    beta = normalise(A w)                      <i>N&sup2;</i></div>
+<div style="border-left:4px solid #dc2626">    gamma[t] = normalise(alpha[t] &#8728; beta)</div>
+<div style="border-left:4px solid #dc2626">    G[o<sub>t</sub>] += gamma[t]</div>
+<div style="border-left:4px solid #db2777">    X<sub>ij</sub> = a<sub>ij</sub> alpha[t]<sub>i</sub> w<sub>j</sub>                <i>N&sup2;</i></div>
+<div style="border-left:4px solid #db2777">    xi += X / sum(X)                           <i>N&sup2; divisions</i></div></pre></div>
+  <div><b>Tensor</b> (per run)<pre class="pseudo"><div style="border-left:4px solid #7c3aed">runs r = 0..R-1: combination o<sub>r</sub>, first bin f<sub>r</sub>, length K<sub>r</sub> &le; 256   <i>// once per chromosome</i></div>
+<div style="border-left:4px solid #0891b2"><b>for</b> each combination o:</div>
+<div style="border-left:4px solid #0891b2">    M = A diag(b[o])</div>
+<div style="border-left:4px solid #0891b2">    P[o][-1] = I</div>
+<div style="border-left:4px solid #0891b2">    P[o][d] = P[o][d-1] M / &mu;[o][d],  d &lt; longest run of o     <i>// the Bricks, P[o][d] &prop; M<sup>d+1</sup></i></div>
+<div style="border-left:4px solid #2563eb">a[0] = normalise(&pi; &#8728; b[o<sub>0</sub>])</div>
+<div style="border-left:4px solid #16a34a"><b>for</b> r = 0 .. R-1:                     <i>// R &laquo; T steps</i></div>
+<div style="border-left:4px solid #16a34a">    a[r+1] = normalise(a[r] P[o<sub>r</sub>][K<sub>r</sub>-1])          <i>N&sup2;</i></div>
+<div style="border-left:4px solid #ca8a04">v = 1/N</div>
+<div style="border-left:4px solid #ca8a04">gamma[T-1] = normalise(a[R] &#8728; v)</div>
+<div style="border-left:4px solid #ea580c"><b>for</b> r = R-1 .. 0:                     <i>// R steps; K = K<sub>r</sub>, o = o<sub>r</sub></i></div>
+<div style="border-left:4px solid #ea580c">    U[0] = a[r];  U[d+1] = U[0] P[o][d],  d = 0..K-2    <i>// alpha in the run, KN&sup2;, no chain</i></div>
+<div style="border-left:4px solid #ea580c">    V[0] = v;     V[d+1] = P[o][d] V[0],  d = 0..K-1    <i>// beta in the run, KN&sup2;, no chain</i></div>
+<div style="border-left:4px solid #dc2626">    <b>for</b> d = 0 .. K-1:  m = K-1-d,  t = f<sub>r</sub>-1+m     <i>// bins f<sub>r</sub>+K-2 down to f<sub>r</sub>-1</i></div>
+<div style="border-left:4px solid #dc2626">        gamma[t] = normalise(U[m] &#8728; V[d+1]);  G[o<sub>t</sub>] += gamma[t]</div>
+<div style="border-left:4px solid #db2777">        S += U[m] &otimes; V[d] / (&mu;[o][d] &middot; denom<sub>t</sub>)       <i>N&sup2;, no division</i></div>
+<div style="border-left:4px solid #db2777">    xi += A &#8728; S &#8728; (1 b[o]<sup>T</sup>)                <i>// once per run</i></div>
+<div style="border-left:4px solid #475569">    v = normalise(V[K])</div></pre></div>
+</div>
+<p>Both do about the same number of multiply-adds per bin. What changes is their shape: the original is a chain of
+T small N&times;N steps, each waiting for the previous one; the tensor version has only R steps in a chain, and
+inside a run the work is long independent loops over K&middot;N numbers (vectorisable), with the per-bin
+divisions of xi replaced by one scalar.</p>
+
+<h2>Variables of the pseudocode</h2>
+<p>Every symbol above, with its meaning, its size and the variable that holds it in each code. Vectors over the
+states have length N; alpha and beta are scaled at every step, so they are probabilities only up to a constant
+factor, which the normalisations remove.</p>
+<table class="vars"><tr><th>Symbol</th><th>Meaning</th><th>Size</th><th>Original code</th><th>tensor-java code</th></tr>
+<tr class="grp"><td colspan="5">Notation</td></tr>
+<tr><td class="sym">x &#8728; y</td><td>element-wise product (of two vectors, or two matrices)</td><td></td><td></td><td></td></tr>
+<tr><td class="sym">a P, &nbsp;P v</td><td>row vector times matrix (sum over the row index i), matrix times column vector (sum over the column index j)</td><td></td><td></td><td></td></tr>
+<tr><td class="sym">x &otimes; y</td><td>outer product: the matrix x<sub>i</sub> y<sub>j</sub></td><td>N&times;N</td><td></td><td></td></tr>
+<tr><td class="sym">normalise(x)</td><td>x / sum(x). The sums are ChromHMM's scale factors; the log-likelihood is the sum of their logs</td><td></td><td><code>dscale</code>, <code>scale[t]</code>, <code>dloglike</code></td><td><code>dsum</code>, <code>dloglike</code></td></tr>
+<tr><td class="sym">1 b<sup>T</sup></td><td>the matrix whose every row is b, so A &#8728; S &#8728; (1 b<sup>T</sup>) has entries a<sub>ij</sub> S<sub>ij</sub> b<sub>j</sub></td><td>N&times;N</td><td></td><td></td></tr>
+<tr class="grp"><td colspan="5">Sizes and indices</td></tr>
+<tr><td class="sym">N</td><td>number of states</td><td>8 here</td><td><code>numstates</code></td><td><code>numstates</code></td></tr>
+<tr><td class="sym">T</td><td>number of bins of the chromosome</td><td></td><td><code>numtime_nseq</code></td><td><code>numtime</code></td></tr>
+<tr><td class="sym">t</td><td>bin index, 0..T-1</td><td></td><td><code>nt</code></td><td><code>nt</code></td></tr>
+<tr><td class="sym">i, j</td><td>states: i at bin t, j at bin t+1</td><td></td><td><code>ni</code>, <code>nj</code>, <code>ns</code></td><td><code>ni</code>, <code>nj</code></td></tr>
+<tr><td class="sym">o<sub>t</sub></td><td>the observation combination at bin t: which marks are present, as one integer</td><td></td><td><code>traindataObservedIndex_nseq[t]</code></td><td><code>obs[t]</code></td></tr>
+<tr class="grp"><td colspan="5">Model (fixed during one E-step)</td></tr>
+<tr><td class="sym">&pi;</td><td>initial probabilities: &pi;<sub>i</sub> = P(state i at bin 0)</td><td>N</td><td><code>probinit</code></td><td><code>probinit</code></td></tr>
+<tr><td class="sym">A</td><td>transition matrix: a<sub>ij</sub> = P(state j at t+1 | state i at t)</td><td>N&times;N</td><td><code>transitionprobs</code></td><td><code>transitionprobs</code></td></tr>
+<tr><td class="sym">A<sup>T</sup></td><td>transpose of A, so the forward sum reads a contiguous row</td><td>N&times;N</td><td><code>coltransitionprobs</code></td><td></td></tr>
+<tr><td class="sym">b[o]</td><td>emission vector of combination o: b[o]<sub>j</sub> = P(o | state j), the product over marks</td><td>N per combination</td><td><code>emissionproducts[o]</code></td><td><code>emissionproducts[o]</code></td></tr>
+<tr class="grp"><td colspan="5">Original</td></tr>
+<tr><td class="sym">alpha[t]</td><td>forward variable, scaled: P(state | bins 0..t), sums to 1. Kept for every bin</td><td>T&times;N</td><td><code>alpha[t]</code>, <code>alpha_nt</code>, <code>alpha_ntm1</code></td><td></td></tr>
+<tr><td class="sym">beta</td><td>backward variable of the current bin, scaled: &prop; P(bins t+1..T-1 | state). Only two vectors kept</td><td>N</td><td><code>beta_nt</code>, <code>beta_ntp1</code></td><td></td></tr>
+<tr><td class="sym">w</td><td>beta of bin t+1 times the emission at bin t+1</td><td>N</td><td><code>tempproductbetaemiss</code></td><td></td></tr>
+<tr><td class="sym">X</td><td>unnormalised expected transitions of bin t; sum(X) is its normaliser</td><td>N&times;N</td><td><code>sumforsxi</code>, sum: <code>dsum</code></td><td></td></tr>
+<tr class="grp"><td colspan="5">Tensor</td></tr>
+<tr><td class="sym">R</td><td>number of runs: maximal blocks of consecutive bins in 1..T-1 with the same combination, cut every 256 bins</td><td>12,480 here</td><td></td><td><code>numruns</code></td></tr>
+<tr><td class="sym">r</td><td>run index, 0..R-1</td><td></td><td></td><td><code>nrun</code></td></tr>
+<tr><td class="sym">o<sub>r</sub>, f<sub>r</sub>, K<sub>r</sub></td><td>combination, first bin and length (bins) of run r; its last bin is f<sub>r</sub>+K<sub>r</sub>-1</td><td></td><td></td><td><code>runs.combo[r]</code>, <code>runs.first[r]</code>, <code>runs.length[r]</code></td></tr>
+<tr><td class="sym">M</td><td>one step inside a run of o: M<sub>ij</sub> = a<sub>ij</sub> b[o]<sub>j</sub>, so alpha[t+1] &prop; alpha[t] M and beta[t] &prop; M beta[t+1]</td><td>N&times;N</td><td></td><td><code>m</code></td></tr>
+<tr><td class="sym">P[o][d]</td><td>Brick: the power M<sup>d+1</sup>, rescaled after each multiplication. d = 0 .. longest run of o minus 1</td><td>N&times;N per (o, d)</td><td></td><td>row form <code>forward[i][k&middot;N+j]</code>, column form <code>backward[j][k&middot;N+i]</code>, k = <code>poweroffset[o]</code>+d</td></tr>
+<tr><td class="sym">&mu;[o][d]</td><td>largest entry of P[o][d-1] M, the factor that rescales P[o][d]. Hence M P[o][d-1] = &mu;[o][d] P[o][d]</td><td>per (o, d)</td><td></td><td><code>1/muinv[k]</code>; <code>lognorm[k]</code> = sum of log &mu; up to d</td></tr>
+<tr><td class="sym">a[r]</td><td>alpha at bin f<sub>r</sub>-1 (just before run r); a[R] is alpha at the last bin T-1. The only alphas kept</td><td>(R+1)&times;N</td><td></td><td><code>alphastart[r&middot;N ..]</code></td></tr>
+<tr><td class="sym">v</td><td>beta at the last bin of the current run (before the loop: at bin T-1), sums to 1</td><td>N</td><td></td><td><code>v[0..N-1]</code></td></tr>
+<tr><td class="sym">U[m]</td><td>alpha at bin f<sub>r</sub>-1+m, m = 0..K-1, rebuilt from a[r] (up to a constant per run)</td><td>K&times;N</td><td></td><td><code>u[m&middot;N ..]</code>, index <code>nm</code></td></tr>
+<tr><td class="sym">V[d]</td><td>beta at bin f<sub>r</sub>+K-1-d, d = 0..K, rebuilt from v (up to a constant per run). V[0] = v; V[K] is beta at bin f<sub>r</sub>-1</td><td>(K+1)&times;N</td><td></td><td><code>v[d&middot;N ..]</code>, index <code>nd</code></td></tr>
+<tr><td class="sym">m, d</td><td>position of bin t in the run counted from the start (alpha side) and from the end (beta side); m + d = K-1</td><td></td><td></td><td><code>nm</code>, <code>nd</code></td></tr>
+<tr><td class="sym">denom<sub>t</sub></td><td>sum of U[m] &#8728; V[d+1], the normaliser of gamma[t]. The normaliser of xi at t is &mu;[o][d] &middot; denom<sub>t</sub>, because U[m] M V[d] = &mu;[o][d] U[m] P[o][d] V[0] = &mu;[o][d] U[m] V[d+1]</td><td>scalar</td><td></td><td><code>ddenom</code></td></tr>
+<tr><td class="sym">S</td><td>sum over the bins of the run of U[m] &otimes; V[d] / normaliser, before multiplying by a<sub>ij</sub> b[o]<sub>j</sub></td><td>N&times;N</td><td></td><td><code>srun</code></td></tr>
+<tr class="grp"><td colspan="5">Results, the same on both sides</td></tr>
+<tr><td class="sym">gamma[t]</td><td>posterior: P(state at bin t | all bins). Kept for every bin only in segmentation; in training only summed into G (and gamma[0] kept)</td><td>N</td><td><code>gamma_nt</code>; bin 0: <code>gammainitstore</code></td><td><code>dgamma</code>, <code>gamma[nt]</code>; bin 0: <code>gamma0</code></td></tr>
+<tr><td class="sym">G[o]</td><td>sum of gamma over the bins with combination o: the M-step turns it into emission probabilities</td><td>N per combination</td><td><code>gammaObservedSum[o]</code></td><td><code>gammaObservedSum[o]</code></td></tr>
+<tr><td class="sym">xi</td><td>expected transitions: xi<sub>ij</sub> = sum over t of P(state i at t, state j at t+1 | all bins). The M-step turns it into A</td><td>N&times;N</td><td><code>sxi_nseq</code></td><td><code>sxi</code></td></tr></table>
+
+<h2>Complete code, phase by phase</h2>
+<div class="cols head"><div>Original ChromHMM</div><div>tensor-java</div></div>
+
+<section class="phase" style="--c:#7c3aed" id="p0">
+  <h3><span class="chip" style="background:#7c3aed">0</span>Runs of identical bins</h3>
+  <p>New. The tensor version cuts bins 1..T-1 into runs of the same observation combination (at most 256 bins each). This is done once per chromosome, before training starts; the original works bin by bin and has no counterpart.</p>
+  <div class="cols">
+    <div class="cell"><div class="none">no counterpart</div></div>
+    <div class="cell"><pre><div><span class="n">61</span><b>static</b> Runs[] makeRuns(<b>int</b>[][] observed)</div>
+<div><span class="n">62</span>{</div>
+<div><span class="n">63</span>    Runs[] runs = <b>new</b> Runs[observed.length];</div>
+<div><span class="n">64</span>    <b>for</b> (<b>int</b> nseq = 0; nseq &lt; observed.length; nseq++)</div>
+<div><span class="n">65</span>    {</div>
+<div><span class="n">66</span>        runs[nseq] = makeRuns(observed[nseq]);</div>
+<div><span class="n">67</span>    }</div>
+<div><span class="n">68</span>    <b>return</b> runs;</div>
+<div><span class="n">69</span>}</div>
+<div><span class="n">70</span> </div>
+<div><span class="n">71</span>/** Cuts bins 1..T-1 into runs (bin 0 starts the forward pass on its own). */</div>
+<div><span class="n">72</span><b>static</b> Runs makeRuns(<b>int</b>[] obs)</div>
+<div><span class="n">73</span>{</div>
+<div><span class="n">74</span>    <b>int</b> numtime = obs.length;</div>
+<div><span class="n">75</span>    <b>int</b> numruns = 0;</div>
+<div><span class="n">76</span>    <b>int</b> nbegin = 1;</div>
+<div><span class="n">77</span>    <b>for</b> (<b>int</b> nt = 2; nt &lt;= numtime; nt++)</div>
+<div><span class="n">78</span>    {</div>
+<div><span class="n">79</span>        <b>if</b> ((nt == numtime) || (obs[nt] != obs[nt - 1]))</div>
+<div><span class="n">80</span>        {</div>
+<div><span class="n">81</span>            numruns += (nt - nbegin + NMAXRUN - 1) / NMAXRUN;</div>
+<div><span class="n">82</span>            nbegin = nt;</div>
+<div><span class="n">83</span>        }</div>
+<div><span class="n">84</span>    }</div>
+<div><span class="n">85</span>    Runs runs = <b>new</b> Runs();</div>
+<div><span class="n">86</span>    runs.combo = <b>new</b> <b>int</b>[numruns];</div>
+<div><span class="n">87</span>    runs.first = <b>new</b> <b>int</b>[numruns];</div>
+<div><span class="n">88</span>    runs.length = <b>new</b> <b>int</b>[numruns];</div>
+<div><span class="n">89</span>    <b>int</b> nrun = 0;</div>
+<div><span class="n">90</span>    nbegin = 1;</div>
+<div><span class="n">91</span>    <b>for</b> (<b>int</b> nt = 2; nt &lt;= numtime; nt++)</div>
+<div><span class="n">92</span>    {</div>
+<div><span class="n">93</span>        <b>if</b> ((nt == numtime) || (obs[nt] != obs[nt - 1]))</div>
+<div><span class="n">94</span>        {</div>
+<div><span class="n">95</span>            <i>// a run longer than NMAXRUN becomes several runs, NMAXRUN bins apart</i></div>
+<div><span class="n">96</span>            <b>for</b> (<b>int</b> nfirst = nbegin; nfirst &lt; nt; nfirst += NMAXRUN)</div>
+<div><span class="n">97</span>            {</div>
+<div><span class="n">98</span>                runs.combo[nrun] = obs[nfirst];</div>
+<div><span class="n">99</span>                runs.first[nrun] = nfirst;</div>
+<div><span class="n">100</span>                runs.length[nrun] = Math.min(NMAXRUN, nt - nfirst);</div>
+<div><span class="n">101</span>                runs.nmaxlength = Math.max(runs.nmaxlength, runs.length[nrun]);</div>
+<div><span class="n">102</span>                nrun++;</div>
+<div><span class="n">103</span>            }</div>
+<div><span class="n">104</span>            nbegin = nt;</div>
+<div><span class="n">105</span>        }</div>
+<div><span class="n">106</span>    }</div>
+<div><span class="n">107</span>    <b>return</b> runs;</div>
+<div><span class="n">108</span>}</div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#0891b2" id="p1">
+  <h3><span class="chip" style="background:#0891b2">1</span>Precomputation</h3>
+  <p>The original only transposes A (for the forward sums). The tensor version builds, for every combination o that has runs, the matrix M = A&middot;diag(b<sub>o</sub>) and its powers M<sup>1</sup>..M<sup>K</sup> up to the longest run of o (the Bricks), each scaled by its largest entry &mu;. It stores each power twice, as rows for the forward sum over i and as columns for the backward sum over j. In the original this transpose comes after the initial alpha (see the line numbers).</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9326</span> <i>//stores in coltransitionprobs the transpose of transitionprobs</i></div>
+<div><span class="n">9327</span> <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">9328</span> {</div>
+<div><span class="n">9329</span>    <b>double</b>[] coltransitionprobs_ni = coltransitionprobs[ni];</div>
+<div><span class="n">9330</span>    <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">9331</span>    {</div>
+<div><span class="n">9332</span>       coltransitionprobs_ni[nj] = transitionprobs[nj][ni];</div>
+<div><span class="n">9333</span>    }</div>
+<div><span class="n">9334</span> }</div>
+<div><span class="n">9335</span> </div></pre></div>
+    <div class="cell"><pre><div><span class="n">121</span><b>static</b> <b>double</b> estep(<b>int</b>[] obs, Runs runs, <b>double</b>[][] emissionproducts, <b>double</b>[] probinit, <b>double</b>[][] transitionprobs,</div>
+<div><span class="n">122</span>                    <b>double</b>[][] gammaObservedSum, <b>double</b>[][] sxi, <b>double</b>[] gamma0, <b>double</b>[][] gamma, Work work)</div>
+<div><span class="n">123</span>{</div>
+<div><span class="n">124</span>    <b>int</b> numstates = probinit.length;</div>
+<div><span class="n">125</span>    <b>int</b> numcombo = emissionproducts.length;</div>
+<div><span class="n">126</span>    <b>int</b> numtime = obs.length;</div>
+<div><span class="n">127</span>    <b>int</b> numruns = runs.combo.length;</div>
+<div><span class="n">128</span> </div>
+<div><span class="n">129</span>    <i>//* Brick construction, for the combinations that have runs, up to the longest run of each</i></div>
+<div><span class="n">130</span>    <b>if</b> (work.nmaxpower.length &lt; numcombo)</div>
+<div><span class="n">131</span>    {</div>
+<div><span class="n">132</span>        work.nmaxpower = <b>new</b> <b>int</b>[numcombo];</div>
+<div><span class="n">133</span>        work.poweroffset = <b>new</b> <b>int</b>[numcombo];</div>
+<div><span class="n">134</span>    }</div>
+<div><span class="n">135</span>    <b>int</b>[] nmaxpower = work.nmaxpower;</div>
+<div><span class="n">136</span>    <b>int</b>[] poweroffset = work.poweroffset;</div>
+<div><span class="n">137</span>    <b>for</b> (<b>int</b> ncombo = 0; ncombo &lt; numcombo; ncombo++)</div>
+<div><span class="n">138</span>    {</div>
+<div><span class="n">139</span>        nmaxpower[ncombo] = 0;</div>
+<div><span class="n">140</span>    }</div>
+<div><span class="n">141</span>    <b>for</b> (<b>int</b> nrun = 0; nrun &lt; numruns; nrun++)</div>
+<div><span class="n">142</span>    {</div>
+<div><span class="n">143</span>        nmaxpower[runs.combo[nrun]] = Math.max(nmaxpower[runs.combo[nrun]], runs.length[nrun]);</div>
+<div><span class="n">144</span>    }</div>
+<div><span class="n">145</span>    <b>int</b> npowers = 0;</div>
+<div><span class="n">146</span>    <b>for</b> (<b>int</b> ncombo = 0; ncombo &lt; numcombo; ncombo++)</div>
+<div><span class="n">147</span>    {</div>
+<div><span class="n">148</span>        poweroffset[ncombo] = npowers;</div>
+<div><span class="n">149</span>        npowers += nmaxpower[ncombo];</div>
+<div><span class="n">150</span>    }</div>
+<div><span class="n">151</span>    <b>int</b> nrowlength = npowers * numstates;</div>
+<div><span class="n">152</span>    work.forward = grow(work.forward, numstates * nrowlength);</div>
+<div><span class="n">153</span>    work.backward = grow(work.backward, numstates * nrowlength);</div>
+<div><span class="n">154</span>    work.lognorm = grow(work.lognorm, npowers);</div>
+<div><span class="n">155</span>    work.muinv = grow(work.muinv, npowers);</div>
+<div><span class="n">156</span>    work.m = grow(work.m, numstates * numstates);</div>
+<div><span class="n">157</span>    work.p = grow(work.p, numstates * numstates);</div>
+<div><span class="n">158</span>    work.q = grow(work.q, numstates * numstates);</div>
+<div><span class="n">159</span>    <b>double</b>[] forward = work.forward, backward = work.backward, lognorm = work.lognorm, muinv = work.muinv;</div>
+<div><span class="n">160</span>    <b>double</b>[] m = work.m, p = work.p, q = work.q;</div>
+<div><span class="n">161</span> </div>
+<div><span class="n">162</span>    <b>for</b> (<b>int</b> ncombo = 0; ncombo &lt; numcombo; ncombo++)</div>
+<div><span class="n">163</span>    {</div>
+<div><span class="n">164</span>        <b>if</b> (nmaxpower[ncombo] == 0)</div>
+<div><span class="n">165</span>        {</div>
+<div><span class="n">166</span>            <b>continue</b>;</div>
+<div><span class="n">167</span>        }</div>
+<div><span class="n">168</span>        <b>double</b>[] emissionproducts_ncombo = emissionproducts[ncombo];</div>
+<div><span class="n">169</span>        <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">170</span>        {</div>
+<div><span class="n">171</span>            <b>double</b>[] transitionprobs_ni = transitionprobs[ni];</div>
+<div><span class="n">172</span>            <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">173</span>            {</div>
+<div><span class="n">174</span>                m[ni * numstates + nj] = transitionprobs_ni[nj] * emissionproducts_ncombo[nj];</div>
+<div><span class="n">175</span>            }</div>
+<div><span class="n">176</span>        }</div>
+<div><span class="n">177</span>        <b>for</b> (<b>int</b> nd = 0; nd &lt; nmaxpower[ncombo]; nd++)</div>
+<div><span class="n">178</span>        {</div>
+<div><span class="n">179</span>            <b>int</b> nk = poweroffset[ncombo] + nd;</div>
+<div><span class="n">180</span>            <i>// q = P[d - 1] M, and q = M for d = 0</i></div>
+<div><span class="n">181</span>            <b>if</b> (nd == 0)</div>
+<div><span class="n">182</span>            {</div>
+<div><span class="n">183</span>                System.arraycopy(m, 0, q, 0, numstates * numstates);</div>
+<div><span class="n">184</span>            }</div>
+<div><span class="n">185</span>            <b>else</b></div>
+<div><span class="n">186</span>            {</div>
+<div><span class="n">187</span>                <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">188</span>                {</div>
+<div><span class="n">189</span>                    <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">190</span>                    {</div>
+<div><span class="n">191</span>                        <b>double</b> dsum = 0;</div>
+<div><span class="n">192</span>                        <b>for</b> (<b>int</b> nl = 0; nl &lt; numstates; nl++)</div>
+<div><span class="n">193</span>                        {</div>
+<div><span class="n">194</span>                            dsum += p[ni * numstates + nl] * m[nl * numstates + nj];</div>
+<div><span class="n">195</span>                        }</div>
+<div><span class="n">196</span>                        q[ni * numstates + nj] = dsum;</div>
+<div><span class="n">197</span>                    }</div>
+<div><span class="n">198</span>                }</div>
+<div><span class="n">199</span>            }</div>
+<div><span class="n">200</span>            <b>double</b> dmax = q[0];</div>
+<div><span class="n">201</span>            <b>for</b> (<b>int</b> nij = 1; nij &lt; numstates * numstates; nij++)</div>
+<div><span class="n">202</span>            {</div>
+<div><span class="n">203</span>                dmax = Math.max(dmax, q[nij]);</div>
+<div><span class="n">204</span>            }</div>
+<div><span class="n">205</span>            muinv[nk] = 1.0 / dmax;</div>
+<div><span class="n">206</span>            lognorm[nk] = Math.log(dmax) + ((nd &gt; 0) ? lognorm[nk - 1] : 0.0);</div>
+<div><span class="n">207</span>            <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">208</span>            {</div>
+<div><span class="n">209</span>                <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">210</span>                {</div>
+<div><span class="n">211</span>                    <b>double</b> dval = q[ni * numstates + nj] / dmax;</div>
+<div><span class="n">212</span>                    p[ni * numstates + nj] = dval;</div>
+<div><span class="n">213</span>                    forward[ni * nrowlength + nk * numstates + nj] = dval;</div>
+<div><span class="n">214</span>                    backward[nj * nrowlength + nk * numstates + ni] = dval;</div>
+<div><span class="n">215</span>                }</div>
+<div><span class="n">216</span>            }</div>
+<div><span class="n">217</span>        }</div>
+<div><span class="n">218</span>    }</div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#2563eb" id="p2">
+  <h3><span class="chip" style="background:#2563eb">2</span>Forward pass, first bin</h3>
+  <p>Same arithmetic: alpha[0] = &pi; &middot; b<sub>o0</sub>, normalised, log of the sum added to the log-likelihood. The dimmed lines are options (-scalebeta, -scaleemissions) that are off by default; with them, -tensor falls back to the original code.</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9269</span> <i>//initial probability in state s is initial probability times emission probability at first position</i></div>
+<div><span class="n">9270</span> <b>double</b>[] alpha_nt = alpha[0];</div>
+<div><span class="n">9271</span> <b>double</b> dscale = 0;</div>
+<div><span class="n">9272</span> <b>double</b>[] emissionproducts_nobserveindex =emissionproducts[traindataObservedIndex_nseq[0]];</div>
+<div><span class="n">9273</span> </div>
+<div><span class="n">9274</span> <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9275</span>     {</div>
+<div><span class="n">9276</span>    alpha_nt[ns] = probinit[ns] * emissionproducts_nobserveindex[ns];</div>
+<div><span class="n">9277</span>    dscale += alpha_nt[ns];</div>
+<div><span class="n">9278</span> }</div>
+<div><span class="n">9279</span> </div>
+<div><span class="n">9280</span> scale[0] = dscale;</div>
+<div><span class="n">9281</span> </div>
+<div><span class="n">9282</span> <i>//alpha_t(s)=P(o_0,...,o_t,x_t=s|lambda)</i></div>
+<div><span class="n">9283</span> <i>//converts the alpha terms to probabilities</i></div>
+<div class="d"><span class="n">9284</span> <b>if</b> (bscalebeta)</div>
+<div class="d"><span class="n">9285</span> {</div>
+<div class="d"><span class="n">9286</span>    <b>if</b> (dscale == 0)</div>
+<div class="d"><span class="n">9287</span>    {</div>
+<div class="d"><span class="n">9288</span>   <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div class="d"><span class="n">9289</span>   {</div>
+<div class="d"><span class="n">9290</span>      <i>//added</i></div>
+<div class="d"><span class="n">9291</span>      <b>if</b> ((alpha_nt[ns] &lt; EPSILONSTATE)&amp;&amp;(emissionproducts_nobserveindex[ns]&gt;0))<i>//(ns &lt; numstates-1))) </i></div>
+<div class="d"><span class="n">9292</span>      {</div>
+<div class="d"><span class="n">9293</span>         alpha_nt[ns] = EPSILONSTATE;</div>
+<div class="d"><span class="n">9294</span>             dscale += EPSILONSTATE;</div>
+<div class="d"><span class="n">9295</span>      }</div>
+<div class="d"><span class="n">9296</span>   }</div>
+<div class="d"><span class="n">9297</span>       scale[0] = dscale;</div>
+<div class="d"><span class="n">9298</span>}</div>
+<div class="d"><span class="n">9299</span> </div>
+<div class="d"><span class="n">9300</span>    <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div class="d"><span class="n">9301</span>    {</div>
+<div class="d"><span class="n">9302</span>           alpha_nt[ns] /= dscale;</div>
+<div class="d"><span class="n">9303</span> </div>
+<div class="d"><span class="n">9304</span>   <b>if</b> ((alpha_nt[ns] &lt; EPSILONSTATE)&amp;&amp;(emissionproducts_nobserveindex[ns]&gt;0))<i>// (ns &lt; numstates-1))) </i></div>
+<div class="d"><span class="n">9305</span>   {</div>
+<div class="d"><span class="n">9306</span>      alpha_nt[ns] = EPSILONSTATE;</div>
+<div class="d"><span class="n">9307</span>   }</div>
+<div class="d"><span class="n">9308</span>}</div>
+<div class="d"><span class="n">9309</span> }</div>
+<div><span class="n">9310</span>     <b>else</b></div>
+<div><span class="n">9311</span> {</div>
+<div><span class="n">9312</span>    <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9313</span>    {</div>
+<div><span class="n">9314</span>           alpha_nt[ns] /= dscale;</div>
+<div><span class="n">9315</span>}</div>
+<div><span class="n">9316</span> }</div>
+<div><span class="n">9317</span> </div>
+<div><span class="n">9318</span> </div>
+<div><span class="n">9319</span> dloglike += Math.log(dscale); </div>
+<div><span class="n">9320</span> </div>
+<div class="d"><span class="n">9321</span>     <b>if</b> (bscaleemissions)</div>
+<div class="d"><span class="n">9322</span> {</div>
+<div class="d"><span class="n">9323</span>    dloglike += emissionproducts_scale[traindataObservedIndex_nseq[0]];</div>
+<div class="d"><span class="n">9324</span>     }</div>
+<div><span class="n">9325</span> </div></pre></div>
+    <div class="cell"><pre><div><span class="n">220</span>    <i>//* Forward pass over the runs: alphastart[r] = alpha at the bin before run r, alphastart[R] = alpha at the</i></div>
+<div><span class="n">221</span>    <i>//* last bin, each summing to 1</i></div>
+<div><span class="n">222</span>    work.alphastart = grow(work.alphastart, (numruns + 1) * numstates);</div>
+<div><span class="n">223</span>    <b>double</b>[] alphastart = work.alphastart;</div>
+<div><span class="n">224</span>    <b>double</b>[] emissionproducts_first = emissionproducts[obs[0]];</div>
+<div><span class="n">225</span>    <b>double</b> dsum = 0;</div>
+<div><span class="n">226</span>    <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">227</span>    {</div>
+<div><span class="n">228</span>        alphastart[nj] = probinit[nj] * emissionproducts_first[nj];</div>
+<div><span class="n">229</span>        dsum += alphastart[nj];</div>
+<div><span class="n">230</span>    }</div>
+<div><span class="n">231</span>    <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">232</span>    {</div>
+<div><span class="n">233</span>        alphastart[nj] /= dsum;</div>
+<div><span class="n">234</span>    }</div>
+<div><span class="n">235</span>    <b>double</b> dloglike = Math.log(dsum);</div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#16a34a" id="p3">
+  <h3><span class="chip" style="background:#16a34a">3</span>Forward pass, all other bins</h3>
+  <p>The core change. The original does one step per bin, T-1 steps in a chain, and keeps alpha for every bin (an array of T&times;N). The tensor version does one step per run: alpha before the run times the run's last power gives alpha at the run's last bin, R steps in a chain (R = 12,480 runs for 1.07 M bins). It keeps alpha only at run boundaries; the log-likelihood gets the log of the power's scale lognorm plus the log of the sum.</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9336</span> <i>//forward step</i></div>
+<div><span class="n">9337</span> <b>int</b> numtime_nseq = numtime[nseq];</div>
+<div><span class="n">9338</span> <b>for</b> (<b>int</b> nt = 1; nt &lt; numtime_nseq; nt++)</div>
+<div><span class="n">9339</span> {</div>
+<div><span class="n">9340</span>    <i>//the actual observed combination at position t         </i></div>
+<div><span class="n">9341</span>    <b>double</b>[] alpha_ntm1 = alpha[nt-1];</div>
+<div><span class="n">9342</span>    alpha_nt = alpha[nt];</div>
+<div><span class="n">9343</span>  </div>
+<div><span class="n">9344</span>    dscale = 0;</div>
+<div><span class="n">9345</span>emissionproducts_nobserveindex = emissionproducts[traindataObservedIndex_nseq[nt]];</div>
+<div><span class="n">9346</span>    <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9347</span>    {</div>
+<div><span class="n">9348</span>   <i>//stores the emission product for each location on the chromosome           </i></div>
+<div><span class="n">9349</span> </div>
+<div><span class="n">9350</span>   <b>int</b> transitionprobsnumCol_ns = transitionprobsnumCol[ns];</div>
+<div><span class="n">9351</span>   <b>int</b>[] transitionprobsindexCol_ns = transitionprobsindexCol[ns];</div>
+<div><span class="n">9352</span>       <b>double</b>[] coltransitionprobs_ns = coltransitionprobs[ns];</div>
+<div><span class="n">9353</span> </div>
+<div><span class="n">9354</span>       <b>double</b> dtempsum = 0;</div>
+<div class="d"><span class="n">9355</span>           <b>if</b> (transitionprobsnumCol_ns &lt; nsparsecutoff)</div>
+<div class="d"><span class="n">9356</span>   {</div>
+<div class="d"><span class="n">9357</span>       <i>//number of transitions is sparse enough worth going through the extra redirection</i></div>
+<div class="d"><span class="n">9358</span>          <b>for</b> (<b>int</b> nj = 0; nj &lt; transitionprobsnumCol_ns; nj++)</div>
+<div class="d"><span class="n">9359</span>      {</div>
+<div class="d"><span class="n">9360</span>         <i>//for each next state computing inner sum of all previous alpha and the transition probability</i></div>
+<div class="d"><span class="n">9361</span>         <i>//for all non-zero transitions into the state</i></div>
+<div class="d"><span class="n">9362</span>         <b>int</b> nmappedindex = transitionprobsindexCol_ns[nj];</div>
+<div class="d"><span class="n">9363</span>         dtempsum += coltransitionprobs_ns[nmappedindex]*alpha_ntm1[nmappedindex];</div>
+<div class="d"><span class="n">9364</span>      }</div>
+<div class="d"><span class="n">9365</span>   }</div>
+<div><span class="n">9366</span>   <b>else</b></div>
+<div><span class="n">9367</span>       {</div>
+<div><span class="n">9368</span>       <i>//avoid the redirect and multiply by 0</i></div>
+<div><span class="n">9369</span>              <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">9370</span>      {</div>
+<div><span class="n">9371</span>         dtempsum += coltransitionprobs_ns[nj]*alpha_ntm1[nj];</div>
+<div><span class="n">9372</span>      }</div>
+<div><span class="n">9373</span>   }</div>
+<div><span class="n">9374</span>       <i>//multiply the transition sum by the emission probability</i></div>
+<div><span class="n">9375</span>   <b>double</b> dalphaval = dtempsum*emissionproducts_nobserveindex[ns];</div>
+<div><span class="n">9376</span>       alpha_nt[ns] = dalphaval;</div>
+<div><span class="n">9377</span>   <i>//System.out.println(ns+&quot;\t&quot;+alpha_nt[ns]+&quot;\t&quot;+dtempsum+&quot;\t&quot;+emissionproducts_nobserveindex[ns]);</i></div>
+<div><span class="n">9378</span>       dscale += dalphaval;</div>
+<div><span class="n">9379</span>    }</div>
+<div><span class="n">9380</span> </div>
+<div><span class="n">9381</span> </div>
+<div><span class="n">9382</span><i>//rescaling alpha</i></div>
+<div><span class="n">9383</span>    scale[nt] = dscale;</div>
+<div><span class="n">9384</span>        <i>//scale_t(s)=P(o_0,...,o_t|lambda) summed over all states</i></div>
+<div><span class="n">9385</span> </div>
+<div class="d"><span class="n">9386</span><b>if</b> (bscalebeta)</div>
+<div class="d"><span class="n">9387</span>{</div>
+<div class="d"><span class="n">9388</span>       <b>if</b> (dscale == 0)</div>
+<div class="d"><span class="n">9389</span>       {</div>
+<div class="d"><span class="n">9390</span>      <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div class="d"><span class="n">9391</span>      {</div>
+<div class="d"><span class="n">9392</span>         <i>//added</i></div>
+<div class="d"><span class="n">9393</span>         <b>if</b> ((alpha_nt[ns] &lt; EPSILONSTATE)&amp;&amp;(emissionproducts_nobserveindex[ns]&gt;0))<i>//(ns &lt; numstates-1))) </i></div>
+<div class="d"><span class="n">9394</span>         {</div>
+<div class="d"><span class="n">9395</span>            alpha_nt[ns] = EPSILONSTATE;</div>
+<div class="d"><span class="n">9396</span>        dscale += EPSILONSTATE;</div>
+<div class="d"><span class="n">9397</span>         }</div>
+<div class="d"><span class="n">9398</span>      }</div>
+<div class="d"><span class="n">9399</span>      scale[nt] = dscale;</div>
+<div class="d"><span class="n">9400</span>   }</div>
+<div class="d"><span class="n">9401</span> </div>
+<div class="d"><span class="n">9402</span>       <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div class="d"><span class="n">9403</span>       {</div>
+<div class="d"><span class="n">9404</span>              alpha_nt[ns] /= dscale;</div>
+<div class="d"><span class="n">9405</span> </div>
+<div class="d"><span class="n">9406</span>      <i>//if ((alpha_nt[ns] &lt; EPSILONSTATE)&amp;&amp;(!bdummy || (ns &lt; numstates-1))) </i></div>
+<div class="d"><span class="n">9407</span>      <b>if</b> ((alpha_nt[ns] &lt; EPSILONSTATE)&amp;&amp;(emissionproducts_nobserveindex[ns]&gt;0))</div>
+<div class="d"><span class="n">9408</span>      {</div>
+<div class="d"><span class="n">9409</span>         alpha_nt[ns] = EPSILONSTATE;</div>
+<div class="d"><span class="n">9410</span>      }</div>
+<div class="d"><span class="n">9411</span>   }</div>
+<div class="d"><span class="n">9412</span>}</div>
+<div><span class="n">9413</span><b>else</b></div>
+<div><span class="n">9414</span>{</div>
+<div><span class="n">9415</span>       <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9416</span>       {</div>
+<div><span class="n">9417</span>              alpha_nt[ns] /= dscale;</div>
+<div><span class="n">9418</span>   }</div>
+<div><span class="n">9419</span>}</div>
+<div><span class="n">9420</span> </div>
+<div><span class="n">9421</span>        dloglike += Math.log(dscale);</div>
+<div><span class="n">9422</span> </div>
+<div class="d"><span class="n">9423</span>        <b>if</b> (bscaleemissions)</div>
+<div class="d"><span class="n">9424</span>{</div>
+<div class="d"><span class="n">9425</span>   dloglike += emissionproducts_scale[traindataObservedIndex_nseq[nt]];</div>
+<div class="d"><span class="n">9426</span>    }</div>
+<div><span class="n">9427</span> </div>
+<div><span class="n">9428</span> }</div>
+<div><span class="n">9429</span> </div>
+<div><span class="n">9430</span> </div></pre></div>
+    <div class="cell"><pre><div><span class="n">237</span>    <b>for</b> (<b>int</b> nrun = 0; nrun &lt; numruns; nrun++)</div>
+<div><span class="n">238</span>    {</div>
+<div><span class="n">239</span>        <i>// alpha at the last bin of the run = alpha before the run times P[K - 1], the run&#x27;s last power</i></div>
+<div><span class="n">240</span>        <b>int</b> nk = poweroffset[runs.combo[nrun]] + runs.length[nrun] - 1;</div>
+<div><span class="n">241</span>        <b>int</b> nin = nrun * numstates, nout = nin + numstates;</div>
+<div><span class="n">242</span>        dsum = 0;</div>
+<div><span class="n">243</span>        <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">244</span>        {</div>
+<div><span class="n">245</span>            <b>double</b> dval = 0;</div>
+<div><span class="n">246</span>            <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">247</span>            {</div>
+<div><span class="n">248</span>                dval += alphastart[nin + ni] * forward[ni * nrowlength + nk * numstates + nj];</div>
+<div><span class="n">249</span>            }</div>
+<div><span class="n">250</span>            alphastart[nout + nj] = dval;</div>
+<div><span class="n">251</span>            dsum += dval;</div>
+<div><span class="n">252</span>        }</div>
+<div><span class="n">253</span>        <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">254</span>        {</div>
+<div><span class="n">255</span>            alphastart[nout + nj] /= dsum;</div>
+<div><span class="n">256</span>        }</div>
+<div><span class="n">257</span>        dloglike += lognorm[nk] + Math.log(dsum);</div>
+<div><span class="n">258</span>    }</div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#ca8a04" id="p4">
+  <h3><span class="chip" style="background:#ca8a04">4</span>Backward pass, last bin</h3>
+  <p>Same: beta = 1/N, so the posterior of the last bin is its alpha. The tensor version writes its posteriors through the helper store() (bottom of its file, shown here).</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9431</span> <i>//backward step</i></div>
+<div><span class="n">9432</span> <i>//beta_t(s)=P(o_t+1,...,o_T|x_t=s,lambda)</i></div>
+<div><span class="n">9433</span> <b>int</b> nlastindex = numtime_nseq-1;</div>
+<div><span class="n">9434</span> <b>double</b> dinitval;</div>
+<div class="d"><span class="n">9435</span> <b>if</b> (bscalebeta)</div>
+<div class="d"><span class="n">9436</span> {</div>
+<div class="d"><span class="n">9437</span>dinitval = 1.0/numstates;</div>
+<div class="d"><span class="n">9438</span> }</div>
+<div><span class="n">9439</span> <b>else</b></div>
+<div><span class="n">9440</span> {</div>
+<div><span class="n">9441</span>        dinitval = 1.0/scale[nlastindex];</div>
+<div><span class="n">9442</span> }</div>
+<div><span class="n">9443</span> </div>
+<div><span class="n">9444</span>     <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9445</span> {</div>
+<div><span class="n">9446</span>    beta_ntp1[ns] = dinitval;</div>
+<div><span class="n">9447</span> }</div>
+<div><span class="n">9448</span> </div>
+<div><span class="n">9449</span> <b>double</b> ddenom = 0;        </div>
+<div><span class="n">9450</span> </div>
+<div><span class="n">9451</span> <i>//gamma_nt - P(x=S| o_0,...,o_t)</i></div>
+<div><span class="n">9452</span> <i>//P(o_t+1,...,o_T|x_t=s,lambda) * P(o_0,...,o_t,xt=s|lambda)</i></div>
+<div><span class="n">9453</span> alpha_nt = alpha[nlastindex];</div>
+<div><span class="n">9454</span> <b>for</b> (<b>int</b> ns = 0; ns &lt; gamma_nt.length; ns++)</div>
+<div><span class="n">9455</span> {</div>
+<div><span class="n">9456</span>    <b>double</b> dval = alpha_nt[ns]*beta_ntp1[ns];</div>
+<div><span class="n">9457</span>    ddenom += dval;</div>
+<div><span class="n">9458</span>    gamma_nt[ns] = dval;</div>
+<div><span class="n">9459</span> }</div>
+<div><span class="n">9460</span> </div>
+<div><span class="n">9461</span> <b>if</b> (ddenom &gt; 0)</div>
+<div><span class="n">9462</span> {</div>
+<div><span class="n">9463</span>        <b>for</b> (<b>int</b> ns = 0; ns &lt; gamma_nt.length; ns++)</div>
+<div><span class="n">9464</span>    {</div>
+<div><span class="n">9465</span>   gamma_nt[ns] /=ddenom;</div>
+<div><span class="n">9466</span>}</div>
+<div><span class="n">9467</span> }</div>
+<div><span class="n">9468</span> </div>
+<div><span class="n">9469</span> <b>double</b>[] gammaObservedSum_combo_nt = gammaObservedSum[traindataObservedIndex_nseq[nlastindex]];</div>
+<div><span class="n">9470</span> </div>
+<div><span class="n">9471</span> <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9472</span> { </div>
+<div><span class="n">9473</span>        <i>//first sum gamma over all common signatures             </i></div>
+<div><span class="n">9474</span>    <i>//updates probability of observing the signature when in the state</i></div>
+<div><span class="n">9475</span>    gammaObservedSum_combo_nt[ns] += gamma_nt[ns];</div>
+<div><span class="n">9476</span> }</div>
+<div><span class="n">9477</span> </div></pre></div>
+    <div class="cell"><pre><div><span class="n">260</span>    <i>//* Backward pass over the runs, last to first</i></div>
+<div><span class="n">261</span>    <b>int</b> nmaxlength = runs.nmaxlength;</div>
+<div><span class="n">262</span>    work.u = grow(work.u, Math.max(nmaxlength, 1) * numstates);     <i>// u[m] ~ alpha at bin nfirst - 1 + m</i></div>
+<div><span class="n">263</span>    work.v = grow(work.v, (nmaxlength + 1) * numstates);            <i>// v[0] = beta at bin nlast, v[d + 1] = P[d] v[0]</i></div>
+<div><span class="n">264</span>    work.srun = grow(work.srun, numstates * numstates);</div>
+<div><span class="n">265</span>    <b>double</b>[] u = work.u, v = work.v, srun = work.srun;</div>
+<div><span class="n">266</span> </div>
+<div><span class="n">267</span>    <i>// last bin: beta = 1/N, so the posterior is alpha</i></div>
+<div><span class="n">268</span>    <b>int</b> nt = numtime - 1;</div>
+<div><span class="n">269</span>    <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">270</span>    {</div>
+<div><span class="n">271</span>        v[nj] = 1.0 / numstates;</div>
+<div><span class="n">272</span>    }</div>
+<div><span class="n">273</span>    <b>double</b> ddenom = 0;</div>
+<div><span class="n">274</span>    <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">275</span>    {</div>
+<div><span class="n">276</span>        ddenom += alphastart[numruns * numstates + ni] * v[ni];</div>
+<div><span class="n">277</span>    }</div>
+<div><span class="n">278</span>    <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">279</span>    {</div>
+<div><span class="n">280</span>        <b>double</b> dgamma = alphastart[numruns * numstates + ni] * v[ni];</div>
+<div><span class="n">281</span>        <b>if</b> (ddenom &gt; 0)</div>
+<div><span class="n">282</span>        {</div>
+<div><span class="n">283</span>            dgamma /= ddenom;</div>
+<div><span class="n">284</span>        }</div>
+<div><span class="n">285</span>        store(dgamma, nt, ni, obs, gammaObservedSum, gamma0, gamma);</div>
+<div><span class="n">286</span>    }</div>
+<div><span class="n">287</span> </div>
+<div class="gap">&middot;&middot;&middot;</div>
+<div><span class="n">430</span>/** The posterior of state ns at bin nt: added to its combination&#x27;s sum, kept <b>for</b> bin 0, written to gamma. */</div>
+<div><span class="n">431</span><b>private</b> <b>static</b> void store(<b>double</b> dgamma, <b>int</b> nt, <b>int</b> ns, <b>int</b>[] obs, <b>double</b>[][] gammaObservedSum, <b>double</b>[] gamma0,</div>
+<div><span class="n">432</span>                          <b>double</b>[][] gamma)</div>
+<div><span class="n">433</span>{</div>
+<div><span class="n">434</span>    <b>if</b> (gammaObservedSum != <b>null</b>)</div>
+<div><span class="n">435</span>    {</div>
+<div><span class="n">436</span>        gammaObservedSum[obs[nt]][ns] += dgamma;</div>
+<div><span class="n">437</span>    }</div>
+<div><span class="n">438</span>    <b>if</b> ((nt == 0) &amp;&amp; (gamma0 != <b>null</b>))</div>
+<div><span class="n">439</span>    {</div>
+<div><span class="n">440</span>        gamma0[ns] = dgamma;</div>
+<div><span class="n">441</span>    }</div>
+<div><span class="n">442</span>    <b>if</b> (gamma != <b>null</b>)</div>
+<div><span class="n">443</span>    {</div>
+<div><span class="n">444</span>        gamma[nt][ns] = dgamma;</div>
+<div><span class="n">445</span>    }</div>
+<div><span class="n">446</span>}</div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#ea580c" id="p5">
+  <h3><span class="chip" style="background:#ea580c">5</span>Backward pass: beta (and alpha) inside the chromosome</h3>
+  <p>The original computes beta[t] from beta[t+1], bin by bin in a chain: w = beta[t+1] &middot; b<sub>o(t+1)</sub>, beta[t] = A w, normalised. The tensor version handles one run at a time, last to first. From the beta after the run (v[0]) and the alpha before the run (u[0]) it rebuilds, with two Brick updates, beta at every bin of the run (v[d+1] = M<sup>d+1</sup> v[0]) and alpha at every bin of the run (u[d+1] = u[0] M<sup>d+1</sup>). These are N loops over K&middot;N contiguous numbers each: no bin depends on the previous one, so they vectorise. This is why the forward pass needed to keep alpha only at run boundaries.</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9478</span> <b>for</b> (<b>int</b> nt = nlastindex - 1; nt &gt;= 0; nt--)</div>
+<div><span class="n">9479</span> {</div>
+<div><span class="n">9480</span>    <b>int</b> ntp1 = (nt+1);</div>
+<div><span class="n">9481</span>   </div>
+<div><span class="n">9482</span>    <b>double</b>[] emissionproducts_combo_ntp1 = emissionproducts[traindataObservedIndex_nseq[ntp1]];</div>
+<div><span class="n">9483</span> </div>
+<div><span class="n">9484</span><b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9485</span>    {</div>
+<div><span class="n">9486</span>       tempproductbetaemiss[ns] = beta_ntp1[ns]*emissionproducts_combo_ntp1[ns];           </div>
+<div><span class="n">9487</span>}</div>
+<div><span class="n">9488</span> </div>
+<div class="d"><span class="n">9489</span>    <b>if</b> (bscaleemissions)</div>
+<div class="d"><span class="n">9490</span>    {</div>
+<div class="d"><span class="n">9491</span>   <i>//adding here to help numerical stability</i></div>
+<div class="d"><span class="n">9492</span>   <b>double</b> dmaxval = 0;</div>
+<div class="d"><span class="n">9493</span>   <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div class="d"><span class="n">9494</span>   {</div>
+<div class="d"><span class="n">9495</span>      <b>if</b> (tempproductbetaemiss[ns] &gt; dmaxval)</div>
+<div class="d"><span class="n">9496</span>      {</div>
+<div class="d"><span class="n">9497</span>      dmaxval = tempproductbetaemiss[ns];</div>
+<div class="d"><span class="n">9498</span>      }</div>
+<div class="d"><span class="n">9499</span>   }</div>
+<div class="d"><span class="n">9500</span>           <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div class="d"><span class="n">9501</span>   {</div>
+<div class="d"><span class="n">9502</span>      tempproductbetaemiss[ns] = tempproductbetaemiss[ns]/dmaxval;</div>
+<div class="d"><span class="n">9503</span>   }</div>
+<div class="d"><span class="n">9504</span>}</div>
+<div><span class="n">9505</span> </div>
+<div><span class="n">9506</span><i>//double dscaleinv = 1.0/scale[nt];</i></div>
+<div><span class="n">9507</span><b>double</b> dsumbeta = 0;</div>
+<div><span class="n">9508</span><b>double</b> dscale_nt = scale[nt];</div>
+<div><span class="n">9509</span>        <i>//scale_t(s)=P(o_0,...,o_t|lambda) summed over all states</i></div>
+<div><span class="n">9510</span> </div>
+<div><span class="n">9511</span>    <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">9512</span>{</div>
+<div><span class="n">9513</span>       <b>double</b> dtempsum = 0;</div>
+<div><span class="n">9514</span>       <b>int</b>[] transitionprobsindex_ni =  transitionprobsindex[ni];</div>
+<div><span class="n">9515</span>       <b>double</b>[] transitionprobs_ni = transitionprobs[ni];</div>
+<div><span class="n">9516</span>   <b>int</b> transitionprobsnum_ni = transitionprobsnum[ni];</div>
+<div><span class="n">9517</span> </div>
+<div class="d"><span class="n">9518</span>           <b>if</b> (transitionprobsnum_ni &lt; nsparsecutoff)</div>
+<div class="d"><span class="n">9519</span>   {</div>
+<div class="d"><span class="n">9520</span>       <i>//sparse enought to pay the indirection penalty</i></div>
+<div class="d"><span class="n">9521</span>      <b>for</b> (<b>int</b> nj = 0; nj &lt; transitionprobsnum_ni; nj++)</div>
+<div class="d"><span class="n">9522</span>      {</div>
+<div class="d"><span class="n">9523</span>         <i>//for each state summing over transition probability to state j, emission probablity in j at next step</i></div>
+<div class="d"><span class="n">9524</span>         <i>//and probability of observing the remaining sequence</i></div>
+<div class="d"><span class="n">9525</span>     <b>int</b> nmappedindexouter = transitionprobsindex_ni[nj];</div>
+<div class="d"><span class="n">9526</span>         dtempsum += transitionprobs_ni[nmappedindexouter]*tempproductbetaemiss[nmappedindexouter];</div>
+<div class="d"><span class="n">9527</span>      }</div>
+<div class="d"><span class="n">9528</span>   }</div>
+<div><span class="n">9529</span>   <b>else</b></div>
+<div><span class="n">9530</span>   {</div>
+<div><span class="n">9531</span>       <i>//not trying to exploit sparsity here</i></div>
+<div><span class="n">9532</span>              <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">9533</span>      {</div>
+<div><span class="n">9534</span>         <i>//for each state summing over transition probability to state j, emission probablity in j at next step</i></div>
+<div><span class="n">9535</span>         <i>//and probability of observing the remaining sequence</i></div>
+<div><span class="n">9536</span>     dtempsum += transitionprobs_ni[nj]*tempproductbetaemiss[nj];</div>
+<div><span class="n">9537</span>      }</div>
+<div><span class="n">9538</span>   }</div>
+<div><span class="n">9539</span> </div>
+<div><span class="n">9540</span> </div>
+<div><span class="n">9541</span> </div>
+<div class="d"><span class="n">9542</span>   <b>if</b> (bscalebeta)</div>
+<div class="d"><span class="n">9543</span>   {</div>
+<div class="d"><span class="n">9544</span>       beta_nt[ni] = dtempsum;</div>
+<div class="d"><span class="n">9545</span>       dsumbeta += dtempsum;</div>
+<div class="d"><span class="n">9546</span>   }</div>
+<div><span class="n">9547</span>   <b>else</b></div>
+<div><span class="n">9548</span>   {</div>
+<div><span class="n">9549</span>      <b>double</b> dratio = dtempsum/dscale_nt;</div>
+<div><span class="n">9550</span>      <b>if</b> (dratio &gt; Double.MAX_VALUE)</div>
+<div><span class="n">9551</span>      {</div>
+<div><span class="n">9552</span>         beta_nt[ni] = Double.MAX_VALUE;<i>//dtempsum/dscale_nt;</i></div>
+<div><span class="n">9553</span>      }</div>
+<div><span class="n">9554</span>      <b>else</b></div>
+<div><span class="n">9555</span>      {</div>
+<div><span class="n">9556</span>         beta_nt[ni] = dratio;</div>
+<div><span class="n">9557</span>      }</div>
+<div><span class="n">9558</span>   }</div>
+<div><span class="n">9559</span>}</div>
+<div><span class="n">9560</span> </div>
+<div><span class="n">9561</span> </div>
+<div class="d"><span class="n">9562</span><b>if</b> (bscalebeta)</div>
+<div class="d"><span class="n">9563</span>{</div>
+<div class="d"><span class="n">9564</span>           <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div class="d"><span class="n">9565</span>   {</div>
+<div class="d"><span class="n">9566</span>      beta_nt[ni]/= dsumbeta;</div>
+<div class="d"><span class="n">9567</span> </div>
+<div class="d"><span class="n">9568</span>      <b>if</b> (beta_nt[ni] &lt; EPSILONSTATE)<i>//&amp;&amp; (!bdummy))// || !ballemisszero))// (!bdummy || (ni &lt; numstates-1)))</i></div>
+<div class="d"><span class="n">9569</span>      { </div>
+<div class="d"><span class="n">9570</span>         beta_nt[ni] = EPSILONSTATE;</div>
+<div class="d"><span class="n">9571</span>      }</div>
+<div class="d"><span class="n">9572</span>   }</div>
+<div class="d"><span class="n">9573</span>}</div>
+<div><span class="n">9574</span>        </div>
+<div><span class="n">9575</span> </div>
+<div><span class="n">9576</span>        ddenom = 0;</div>
+<div><span class="n">9577</span> </div>
+<div><span class="n">9578</span>    alpha_nt = alpha[nt];        </div>
+<div><span class="n">9579</span> </div></pre></div>
+    <div class="cell"><pre><div><span class="n">288</span>    <b>for</b> (<b>int</b> nrun = numruns - 1; nrun &gt;= 0; nrun--)</div>
+<div><span class="n">289</span>    {</div>
+<div><span class="n">290</span>        <b>int</b> ncombo = runs.combo[nrun];</div>
+<div><span class="n">291</span>        <b>int</b> nk = poweroffset[ncombo];</div>
+<div><span class="n">292</span>        <b>int</b> nfirst = runs.first[nrun];</div>
+<div><span class="n">293</span>        <b>int</b> nlength = runs.length[nrun];</div>
+<div><span class="n">294</span>        <b>int</b> nsize = nlength * numstates;</div>
+<div><span class="n">295</span>        <b>int</b> nbase = nk * numstates;</div>
+<div><span class="n">296</span> </div>
+<div><span class="n">297</span>        <i>// Brick update, sum over i: u[d + 1] = u[0] P[nk + d] for d &lt; K - 1 (alpha at bins nfirst..nlast - 1)</i></div>
+<div><span class="n">298</span>        System.arraycopy(alphastart, nrun * numstates, u, 0, numstates);</div>
+<div><span class="n">299</span>        <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">300</span>        {</div>
+<div><span class="n">301</span>            <b>double</b> dalpha = u[ni];</div>
+<div><span class="n">302</span>            <b>int</b> nrow = ni * nrowlength + nbase;</div>
+<div><span class="n">303</span>            <b>if</b> (ni == 0)</div>
+<div><span class="n">304</span>            {</div>
+<div><span class="n">305</span>                <b>for</b> (<b>int</b> n = 0; n &lt; nsize - numstates; n++)</div>
+<div><span class="n">306</span>                {</div>
+<div><span class="n">307</span>                    u[numstates + n] = dalpha * forward[nrow + n];</div>
+<div><span class="n">308</span>                }</div>
+<div><span class="n">309</span>            }</div>
+<div><span class="n">310</span>            <b>else</b></div>
+<div><span class="n">311</span>            {</div>
+<div><span class="n">312</span>                <b>for</b> (<b>int</b> n = 0; n &lt; nsize - numstates; n++)</div>
+<div><span class="n">313</span>                {</div>
+<div><span class="n">314</span>                    u[numstates + n] += dalpha * forward[nrow + n];</div>
+<div><span class="n">315</span>                }</div>
+<div><span class="n">316</span>            }</div>
+<div><span class="n">317</span>        }</div>
+<div><span class="n">318</span>        <i>// Brick update, sum over j: v[d + 1] = P[nk + d] v[0] for d &lt; K (beta at bins nlast - 1..nfirst - 1)</i></div>
+<div><span class="n">319</span>        <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">320</span>        {</div>
+<div><span class="n">321</span>            <b>double</b> dbeta = v[nj];</div>
+<div><span class="n">322</span>            <b>int</b> nrow = nj * nrowlength + nbase;</div>
+<div><span class="n">323</span>            <b>if</b> (nj == 0)</div>
+<div><span class="n">324</span>            {</div>
+<div><span class="n">325</span>                <b>for</b> (<b>int</b> n = 0; n &lt; nsize; n++)</div>
+<div><span class="n">326</span>                {</div>
+<div><span class="n">327</span>                    v[numstates + n] = dbeta * backward[nrow + n];</div>
+<div><span class="n">328</span>                }</div>
+<div><span class="n">329</span>            }</div>
+<div><span class="n">330</span>            <b>else</b></div>
+<div><span class="n">331</span>            {</div>
+<div><span class="n">332</span>                <b>for</b> (<b>int</b> n = 0; n &lt; nsize; n++)</div>
+<div><span class="n">333</span>                {</div>
+<div><span class="n">334</span>                    v[numstates + n] += dbeta * backward[nrow + n];</div>
+<div><span class="n">335</span>                }</div>
+<div><span class="n">336</span>            }</div>
+<div><span class="n">337</span>        }</div>
+<div><span class="n">338</span> </div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#dc2626" id="p6">
+  <h3><span class="chip" style="background:#dc2626">6</span>Posteriors</h3>
+  <p>Same formula, gamma = alpha &middot; beta / sum, added to the sum of its combination. In the original alpha comes from the T&times;N array and beta from the step above; in the tensor version both come from the run buffers u and v, read from the end of the run backwards. Posterior of bin 0 (gamma0, used for the initial probabilities) is kept inside the loop instead of after it.</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9580</span><i>//gamma_nt - P(x=S| o_0,...,o_t)</i></div>
+<div><span class="n">9581</span>    <i>//P(o_t+1,...,o_T|x_t=s,lambda) * P(o_0,...,o_t,xt=s|lambda)</i></div>
+<div><span class="n">9582</span> </div>
+<div><span class="n">9583</span><b>for</b> (<b>int</b> ns = 0; ns &lt; gamma_nt.length; ns++)</div>
+<div><span class="n">9584</span>    {</div>
+<div><span class="n">9585</span>   <b>double</b> dval = alpha_nt[ns]*beta_nt[ns];</div>
+<div><span class="n">9586</span>       ddenom += dval;</div>
+<div><span class="n">9587</span>       gamma_nt[ns] = dval;</div>
+<div><span class="n">9588</span>} </div>
+<div><span class="n">9589</span> </div>
+<div><span class="n">9590</span><b>if</b> (ddenom &gt; 0)</div>
+<div><span class="n">9591</span>{</div>
+<div><span class="n">9592</span>       <b>for</b> (<b>int</b> ns = 0; ns &lt; gamma_nt.length; ns++)</div>
+<div><span class="n">9593</span>       {</div>
+<div><span class="n">9594</span>      gamma_nt[ns] /= ddenom;</div>
+<div><span class="n">9595</span>   }</div>
+<div><span class="n">9596</span>}</div>
+<div><span class="n">9597</span> </div>
+<div><span class="n">9598</span>        gammaObservedSum_combo_nt = gammaObservedSum[traindataObservedIndex_nseq[nt]];</div>
+<div><span class="n">9599</span> </div>
+<div><span class="n">9600</span>        <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9601</span>{</div>
+<div><span class="n">9602</span>   <i>//first sum gamma over all common signatures</i></div>
+<div><span class="n">9603</span>   <i>//updates probability of observing the signature when in the state</i></div>
+<div><span class="n">9604</span>       gammaObservedSum_combo_nt[ns] += gamma_nt[ns];</div>
+<div><span class="n">9605</span>}</div>
+<div><span class="n">9606</span> </div></pre></div>
+    <div class="cell"><pre><div><span class="n">339</span>        <i>// bin nt = nlast - 1 - d: alpha ~ u[K - 1 - d], beta ~ v[d + 1], beta at nt + 1 ~ v[d]</i></div>
+<div><span class="n">340</span>        <b>if</b> (sxi != <b>null</b>)</div>
+<div><span class="n">341</span>        {</div>
+<div><span class="n">342</span>            java.util.Arrays.fill(srun, 0, numstates * numstates, 0.0);</div>
+<div><span class="n">343</span>        }</div>
+<div><span class="n">344</span>        <b>for</b> (<b>int</b> nd = 0; nd &lt; nlength; nd++)</div>
+<div><span class="n">345</span>        {</div>
+<div><span class="n">346</span>            <b>int</b> nm = nlength - 1 - nd;</div>
+<div><span class="n">347</span>            nt = nfirst - 1 + nm;</div>
+<div><span class="n">348</span>            <b>int</b> nu = nm * numstates, nv = (nd + 1) * numstates;</div>
+<div><span class="n">349</span>            ddenom = 0;</div>
+<div><span class="n">350</span>            <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">351</span>            {</div>
+<div><span class="n">352</span>                ddenom += u[nu + ni] * v[nv + ni];</div>
+<div><span class="n">353</span>            }</div>
+<div><span class="n">354</span>            <b>if</b> (ddenom &gt; 0)</div>
+<div><span class="n">355</span>            {</div>
+<div><span class="n">356</span>                <b>double</b> dinv = 1.0 / ddenom;</div>
+<div><span class="n">357</span>                <b>double</b>[] gammaObservedSum_nt = (gammaObservedSum == <b>null</b>) ? <b>null</b> : gammaObservedSum[obs[nt]];</div>
+<div><span class="n">358</span>                <b>double</b>[] gamma_nt = (gamma == <b>null</b>) ? <b>null</b> : gamma[nt];</div>
+<div><span class="n">359</span>                <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">360</span>                {</div>
+<div><span class="n">361</span>                    <b>double</b> dgamma = u[nu + ni] * v[nv + ni] * dinv;</div>
+<div><span class="n">362</span>                    <b>if</b> (gammaObservedSum_nt != <b>null</b>)</div>
+<div><span class="n">363</span>                    {</div>
+<div><span class="n">364</span>                        gammaObservedSum_nt[ni] += dgamma;</div>
+<div><span class="n">365</span>                    }</div>
+<div><span class="n">366</span>                    <b>if</b> (gamma_nt != <b>null</b>)</div>
+<div><span class="n">367</span>                    {</div>
+<div><span class="n">368</span>                        gamma_nt[ni] = dgamma;</div>
+<div><span class="n">369</span>                    }</div>
+<div><span class="n">370</span>                }</div>
+<div><span class="n">371</span>                <b>if</b> ((nt == 0) &amp;&amp; (gamma0 != <b>null</b>))</div>
+<div><span class="n">372</span>                {</div>
+<div><span class="n">373</span>                    <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">374</span>                    {</div>
+<div><span class="n">375</span>                        gamma0[ni] = u[nu + ni] * v[nv + ni] * dinv;</div>
+<div><span class="n">376</span>                    }</div>
+<div><span class="n">377</span>                }</div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#db2777" id="p7">
+  <h3><span class="chip" style="background:#db2777">7</span>Expected transitions</h3>
+  <p>The original computes, for every bin, the N&times;N terms a<sub>ij</sub> alpha<sub>i</sub> w<sub>j</sub>, their sum, and N&times;N divisions. The tensor version accumulates only alpha<sub>i</sub> v<sub>j</sub> times one scalar per bin into a per-run matrix S: the normaliser is known without summing, since alpha &middot; M v[d] = &mu;[d] &middot; alpha &middot; v[d+1] = &mu;[d] &middot; denominator. a<sub>ij</sub> and b<sub>o</sub> are the same for every bin of the run, so they multiply S once per run.</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9607</span><b>double</b> dsum = 0;</div>
+<div><span class="n">9608</span>  </div>
+<div><span class="n">9609</span>        <i>//this compues the numerator portion</i></div>
+<div><span class="n">9610</span>    <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">9611</span>    {</div>
+<div><span class="n">9612</span>   <b>double</b>[] sumforsxi_ni = sumforsxi[ni]; <i>//computing expected number of transition from state i</i></div>
+<div><span class="n">9613</span>       <b>int</b>[] transitionprobsindex_ni = transitionprobsindex[ni]; <i>//indicies of non-zero transitions from state i</i></div>
+<div><span class="n">9614</span>       <b>double</b>[] transitionprobs_ni = transitionprobs[ni]; <i>//probability of transitions from state i</i></div>
+<div><span class="n">9615</span>       <b>int</b> ntransitionprobsnum_ni = transitionprobsnum[ni]; <i>//number of non-zero transitions from state i</i></div>
+<div><span class="n">9616</span>       <b>double</b> dalpha_nt_ni = alpha_nt[ni]; </div>
+<div><span class="n">9617</span>       <i>//sxi is P(q_t = S_i, q_(t+1) = S_j | O)</i></div>
+<div><span class="n">9618</span> </div>
+<div class="d"><span class="n">9619</span>           <b>if</b> (ntransitionprobsnum_ni &lt; nsparsecutofflooser)</div>
+<div class="d"><span class="n">9620</span>           {</div>
+<div class="d"><span class="n">9621</span>       <i>//enough 0 transitionto use sparsity here</i></div>
+<div class="d"><span class="n">9622</span>       <i>//looser cut off since the indirection is less of the total time</i></div>
+<div class="d"><span class="n">9623</span>          <b>for</b> (<b>int</b> nj = 0; nj &lt; ntransitionprobsnum_ni; nj++)</div>
+<div class="d"><span class="n">9624</span>      {</div>
+<div class="d"><span class="n">9625</span>         <b>int</b> nmappedindex = transitionprobsindex_ni[nj];</div>
+<div class="d"><span class="n">9626</span>         <i>//computes transition probability from state i to j</i></div>
+<div class="d"><span class="n">9627</span>         <b>double</b> dtempval = transitionprobs_ni[nmappedindex] *dalpha_nt_ni*tempproductbetaemiss[nmappedindex];</div>
+<div class="d"><span class="n">9628</span>                 dsum += dtempval;</div>
+<div class="d"><span class="n">9629</span>             sumforsxi_ni[nmappedindex] = dtempval;</div>
+<div class="d"><span class="n">9630</span>      }</div>
+<div class="d"><span class="n">9631</span>   }</div>
+<div><span class="n">9632</span>       <b>else</b></div>
+<div><span class="n">9633</span>       {</div>
+<div><span class="n">9634</span>      <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">9635</span>      {</div>
+<div><span class="n">9636</span>         <i>//computes transition probability from state i to j</i></div>
+<div><span class="n">9637</span>         <b>double</b> dtempval = transitionprobs_ni[nj]*dalpha_nt_ni*tempproductbetaemiss[nj];</div>
+<div><span class="n">9638</span>         dsum += dtempval;</div>
+<div><span class="n">9639</span>         sumforsxi_ni[nj] = dtempval;</div>
+<div><span class="n">9640</span>       }</div>
+<div><span class="n">9641</span>   }</div>
+<div><span class="n">9642</span>}        </div>
+<div><span class="n">9643</span>   </div>
+<div><span class="n">9644</span><b>if</b> (dsum &gt; 0)</div>
+<div><span class="n">9645</span>{</div>
+<div><span class="n">9646</span>   <i>//normalizing the numerator by the sum of the denominator and updating this iterations value for it</i></div>
+<div><span class="n">9647</span>       <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">9648</span>       {</div>
+<div><span class="n">9649</span>      <b>int</b>[] transitionprobsindex_ni = transitionprobsindex[ni];</div>
+<div><span class="n">9650</span>          <b>double</b>[] sumforsxi_ni = sumforsxi[ni];</div>
+<div><span class="n">9651</span>          <b>double</b>[] sxi_nseq_ni = sxi_nseq[ni];</div>
+<div><span class="n">9652</span>          <b>int</b> ntransitionprobsnum_ni = transitionprobsnum[ni];</div>
+<div><span class="n">9653</span> </div>
+<div class="d"><span class="n">9654</span>              <b>if</b> (ntransitionprobsnum_ni &lt; nsparsecutoff)</div>
+<div class="d"><span class="n">9655</span>          {</div>
+<div class="d"><span class="n">9656</span>         <i>//guessing sparse enough to avoid the indirections</i></div>
+<div class="d"><span class="n">9657</span>         <b>for</b> (<b>int</b> nj = 0; nj &lt; ntransitionprobsnum_ni; nj++)</div>
+<div class="d"><span class="n">9658</span>         {</div>
+<div class="d"><span class="n">9659</span>                <b>int</b> nmappedindex = transitionprobsindex_ni[nj];</div>
+<div class="d"><span class="n">9660</span>            sxi_nseq_ni[nmappedindex] += sumforsxi_ni[nmappedindex]/dsum;</div>
+<div class="d"><span class="n">9661</span>     }</div>
+<div class="d"><span class="n">9662</span>      }</div>
+<div><span class="n">9663</span>          <b>else</b></div>
+<div><span class="n">9664</span>          {</div>
+<div><span class="n">9665</span>                 <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">9666</span>             {</div>
+<div><span class="n">9667</span>        sxi_nseq_ni[nj] += sumforsxi_ni[nj]/dsum;</div>
+<div><span class="n">9668</span>     }</div>
+<div><span class="n">9669</span>      }</div>
+<div><span class="n">9670</span>   }</div>
+<div><span class="n">9671</span>    }        </div></pre></div>
+    <div class="cell"><pre><div><span class="n">378</span>                <b>if</b> (sxi != <b>null</b>)</div>
+<div><span class="n">379</span>                {</div>
+<div><span class="n">380</span>                    <i>// xi[nt] = A * outer(u, b_o * v[d]) / (mu[d] * ddenom); A and b_o are applied once per run</i></div>
+<div><span class="n">381</span>                    <b>double</b> dscale = dinv * muinv[nk + nd];</div>
+<div><span class="n">382</span>                    <b>int</b> nvnext = nd * numstates;</div>
+<div><span class="n">383</span>                    <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">384</span>                    {</div>
+<div><span class="n">385</span>                        <b>double</b> da = u[nu + ni] * dscale;</div>
+<div><span class="n">386</span>                        <b>int</b> ns = ni * numstates;</div>
+<div><span class="n">387</span>                        <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">388</span>                        {</div>
+<div><span class="n">389</span>                            srun[ns + nj] += da * v[nvnext + nj];</div>
+<div><span class="n">390</span>                        }</div>
+<div><span class="n">391</span>                    }</div>
+<div><span class="n">392</span>                }</div>
+<div><span class="n">393</span>            }</div>
+<div><span class="n">394</span>            <b>else</b></div>
+<div><span class="n">395</span>            {</div>
+<div><span class="n">396</span>                <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">397</span>                {</div>
+<div><span class="n">398</span>                    store(0.0, nt, ni, obs, <b>null</b>, gamma0, gamma);</div>
+<div><span class="n">399</span>                }</div>
+<div><span class="n">400</span>            }</div>
+<div><span class="n">401</span>        }</div>
+<div><span class="n">402</span>        <b>if</b> (sxi != <b>null</b>)</div>
+<div><span class="n">403</span>        {</div>
+<div><span class="n">404</span>            <b>double</b>[] emissionproducts_ncombo = emissionproducts[ncombo];</div>
+<div><span class="n">405</span>            <b>for</b> (<b>int</b> ni = 0; ni &lt; numstates; ni++)</div>
+<div><span class="n">406</span>            {</div>
+<div><span class="n">407</span>                <b>double</b>[] transitionprobs_ni = transitionprobs[ni];</div>
+<div><span class="n">408</span>                <b>double</b>[] sxi_ni = sxi[ni];</div>
+<div><span class="n">409</span>                <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">410</span>                {</div>
+<div><span class="n">411</span>                    sxi_ni[nj] += transitionprobs_ni[nj] * srun[ni * numstates + nj] * emissionproducts_ncombo[nj];</div>
+<div><span class="n">412</span>                }</div>
+<div><span class="n">413</span>            }</div>
+<div><span class="n">414</span>        }</div></pre></div>
+  </div>
+</section>
+<section class="phase" style="--c:#475569" id="p8">
+  <h3><span class="chip" style="background:#475569">8</span>Move to the previous bin / run</h3>
+  <p>The original moves to the previous bin (swaps the beta buffers). The tensor version moves to the previous run: beta at the bin before the run, normalised, is beta at the last bin of the previous run. The original stores the posterior of bin 0 here; the tensor version did it during the posteriors.</p>
+  <div class="cols">
+    <div class="cell"><pre><div><span class="n">9672</span>beta_ntp1 = beta_nt;  <i>//updating beta_ntp1 </i></div>
+<div><span class="n">9673</span> }</div>
+<div><span class="n">9674</span> </div>
+<div><span class="n">9675</span> <b>double</b>[] gammainitstore_nseq = gammainitstore[nseq];</div>
+<div><span class="n">9676</span> <b>for</b> (<b>int</b> ns = 0; ns &lt; numstates; ns++)</div>
+<div><span class="n">9677</span> {</div>
+<div><span class="n">9678</span>    <i>//storing the initial gamma from this iteration</i></div>
+<div><span class="n">9679</span>    gammainitstore_nseq[ns] = gamma_nt[ns];</div>
+<div><span class="n">9680</span> }</div></pre></div>
+    <div class="cell"><pre><div><span class="n">415</span> </div>
+<div><span class="n">416</span>        <i>// beta at bin nfirst - 1, scaled to sum 1, is beta at the last bin of the previous run</i></div>
+<div><span class="n">417</span>        dsum = 0;</div>
+<div><span class="n">418</span>        <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">419</span>        {</div>
+<div><span class="n">420</span>            dsum += v[nsize + nj];</div>
+<div><span class="n">421</span>        }</div>
+<div><span class="n">422</span>        <b>for</b> (<b>int</b> nj = 0; nj &lt; numstates; nj++)</div>
+<div><span class="n">423</span>        {</div>
+<div><span class="n">424</span>            v[nj] = v[nsize + nj] / dsum;</div>
+<div><span class="n">425</span>        }</div>
+<div><span class="n">426</span>    }</div>
+<div><span class="n">427</span>    <b>return</b> dloglike;</div>
+<div><span class="n">428</span>}</div></pre></div>
+  </div>
+</section>
+
+<h2>Where the kernel is called</h2>
+<p>In the copy of <code>ChromHMM.java</code>, at the three places that run a forward-backward: <code>trainParameters</code>
+(the code on the left), <code>NewThread</code> for <code>-p</code>, and <code>makeSegmentation</code>. Each is now
+<code>if (btensor) { TensorForwardBackward.estep(...) } else { original code, unchanged }</code>. Everything else in that
+file is unchanged apart from the <code>-tensor</code> option itself.</p>
+</main></body></html>

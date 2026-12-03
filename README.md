@@ -13,9 +13,10 @@ implementations/
   port/                    ChromHMM in Python, a line-by-line port of the Java code
   tensor/                  tensor version in Python: NumPy, or compiled with numba (--numba-jit); tests
   tensor-java/             tensor version inside the Java ChromHMM (option -tensor); build.sh
+  2p-tensor-java/          tensor-java's kernel with forward and backward on two threads (option -tensor); build.sh
 input/                     the input of every version: bam/, cellmarkfiletable.txt, hg38.txt
 run_pipeline.sh            runs the pipeline with every version, one section each, with and without images
-plot_pipeline.py           end-to-end plot of the last run, 1 or 4 threads x with or without images: out/end_to_end.png
+plot_pipeline.py           end-to-end plot of the last run, 1, 2 or 4 threads x with or without images: out/end_to_end.png
 out/with-images/<version>/ results with ChromHMM's per-iteration images: binary/, model/, segmentation/, logs, times
 out/no-images/<version>/   the same run with -noimage
 benchmarks/                scaling benchmarks (threads, chromosomes, states) and E-step timings
@@ -29,8 +30,10 @@ benchmarks/                scaling benchmarks (threads, chromosomes, states) and
 | `port-python`, `port-numba` | Python port, as plain Python (about 3 h, off by default) or compiled with numba |
 | `tensor-numpy`, `tensor-numba`, `tensor-numba-p4` | tensor version in Python |
 | `tensor-java`, `tensor-java-p4` | tensor version in Java |
+| `2p-tensor-java` | tensor version in Java, forward and backward pass on 2 threads, then the runs split between them |
 
 `-p 4` switches ChromHMM from its default incremental EM to standard Baum-Welch with one chromosome per thread, as Java does.
+`2p-tensor-java` keeps the default incremental EM and uses 2 threads inside each chromosome.
 
 ## Run
 

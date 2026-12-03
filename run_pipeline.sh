@@ -20,9 +20,10 @@
 # Every version uses the same settings: 200 bp bins, 8 states, random initialization (seed 999), no BED and no
 # browser at the end of training. Without -p, training is ChromHMM's default incremental EM on one thread; with
 # -p 4 it is standard Baum-Welch with one chromosome per thread (4 chromosomes here), a slightly different model.
-# Each step runs on its own fast core (taskset: CPU 2, and CPUs 0-3 for -p 4; the four Zen 5 cores of this
-# machine): on another machine, change or remove the taskset prefixes. For steady times, switch the machine's
-# power profile to performance first.
+# 2p-tensor-java trains and segments on 2 threads (forward and backward pass at the same time) without -p.
+# Each step runs on its own fast core (taskset: CPU 2, CPUs 2-3 for 2p-tensor-java, and CPUs 0-3 for -p 4; the four
+# Zen 5 cores of this machine): on another machine, change or remove the taskset prefixes. For steady times, switch
+# the machine's power profile to performance first.
 #
 # Run from the repository root:   ./run_pipeline.sh     then   python3 plot_pipeline.py
 set -e
@@ -33,8 +34,10 @@ rm -rf out
 
 
 # 0. Build the Java ChromHMM with the tensor forward-backward (implementations/tensor-java/ChromHMM.jar),
-#    needed by the tensor-java sections. Not timed.
+#    needed by the tensor-java sections, and the one with forward and backward on two threads
+#    (implementations/2p-tensor-java/ChromHMM.jar), needed by the 2p-tensor-java section. Not timed.
 implementations/tensor-java/build.sh
+implementations/2p-tensor-java/build.sh
 
 
 
@@ -263,3 +266,29 @@ mkdir -p out/with-images/tensor-java-p4 out/no-images/tensor-java-p4
 /usr/bin/time -f %e -o out/no-images/tensor-java-p4/time_segmentation.txt taskset -c 2 \
     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar MakeSegmentation -tensor \
     out/no-images/tensor-java-p4/model/model_8_999.txt out/no-images/tensor-java-p4/binary out/no-images/tensor-java-p4/segmentation > out/no-images/tensor-java-p4/segmentation.log 2>&1
+
+
+# 2p-tensor-java: the Java ChromHMM with the tensor forward-backward, forward and backward pass on two threads
+# (implementations/2p-tensor-java/, option -tensor). Training and segmentation on 2 cores.
+echo "--- 2p-tensor-java"
+mkdir -p out/with-images/2p-tensor-java out/no-images/2p-tensor-java
+#   with the images
+/usr/bin/time -f %e -o out/with-images/2p-tensor-java/time_binarize.txt taskset -c 2 \
+    java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar BinarizeBam \
+    input/hg38.txt input/bam input/cellmarkfiletable.txt out/with-images/2p-tensor-java/binary > out/with-images/2p-tensor-java/binarize.log 2>&1
+/usr/bin/time -f %e -o out/with-images/2p-tensor-java/time_learnmodel.txt taskset -c 2,3 \
+    java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar LearnModel -tensor -init random -nobed -noautoopen \
+    out/with-images/2p-tensor-java/binary out/with-images/2p-tensor-java/model 8 hg38 > out/with-images/2p-tensor-java/learnmodel.log 2>&1
+/usr/bin/time -f %e -o out/with-images/2p-tensor-java/time_segmentation.txt taskset -c 2,3 \
+    java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar MakeSegmentation -tensor \
+    out/with-images/2p-tensor-java/model/model_8_999.txt out/with-images/2p-tensor-java/binary out/with-images/2p-tensor-java/segmentation > out/with-images/2p-tensor-java/segmentation.log 2>&1
+#   without the images (-noimage)
+/usr/bin/time -f %e -o out/no-images/2p-tensor-java/time_binarize.txt taskset -c 2 \
+    java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar BinarizeBam \
+    input/hg38.txt input/bam input/cellmarkfiletable.txt out/no-images/2p-tensor-java/binary > out/no-images/2p-tensor-java/binarize.log 2>&1
+/usr/bin/time -f %e -o out/no-images/2p-tensor-java/time_learnmodel.txt taskset -c 2,3 \
+    java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar LearnModel -tensor -noimage -init random -nobed -noautoopen \
+    out/no-images/2p-tensor-java/binary out/no-images/2p-tensor-java/model 8 hg38 > out/no-images/2p-tensor-java/learnmodel.log 2>&1
+/usr/bin/time -f %e -o out/no-images/2p-tensor-java/time_segmentation.txt taskset -c 2,3 \
+    java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar MakeSegmentation -tensor \
+    out/no-images/2p-tensor-java/model/model_8_999.txt out/no-images/2p-tensor-java/binary out/no-images/2p-tensor-java/segmentation > out/no-images/2p-tensor-java/segmentation.log 2>&1
