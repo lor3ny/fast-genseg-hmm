@@ -42,7 +42,7 @@ SHARED = {'2p': ['tensor-java', 'java']}
 NAME = {'java': 'Original ChromHMM (Java)', 'java-p4': 'Original ChromHMM (Java, -p 4)'}   # other versions: folder
 # the versions in the order of run_pipeline.sh; any other folder with times comes after them
 ORDER = ['java', 'java-p4', 'port-python', 'port-numba', 'tensor-numpy', 'tensor-numba', 'tensor-numba-p4',
-         'tensor-java', 'tensor-java-p4', '2p-tensor-java']
+         'tensor-java', 'tensor-java-p4', '2p-tensor-java', 'tensor-cpp', 'tensor-cuda']
 STEPS = [('binarize', 'Binarization'), ('learnmodel', 'Training'), ('segmentation', 'Segmentation')]
 COLOR = {'binarize': '#257de0', 'learnmodel': '#f47230', 'segmentation': '#00b894'}
 INK, GRID = '#000000', '#e7e7e7'    # text, frames and dividers in black; light vertical gridlines
@@ -111,7 +111,11 @@ def chromosomeList(names):
 
 def describeInput():
     # two lines on the input: mark and cell names, chromosomes and bins; which alignment each chromosome comes from
-    with open(os.path.join(INPUT, 'cellmarkfiletable.txt')) as f:
+    # the table of the last run (only its chromosomes, see run_pipeline.sh), or the whole input before any run
+    sztable = os.path.join(OUT, 'cellmarkfiletable.txt')
+    if not os.path.exists(sztable):
+        sztable = os.path.join(INPUT, 'cellmarkfiletable.txt')
+    with open(sztable) as f:
         table = [szline.rstrip('\n').split('\t') for szline in f if szline.strip()]
     sources = {}
     for szcell, szmark, szbam in table:

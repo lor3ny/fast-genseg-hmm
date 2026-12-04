@@ -14,7 +14,10 @@ implementations/
   tensor/                  tensor version in Python: NumPy, or compiled with numba (--numba-jit); tests
   tensor-java/             tensor version inside the Java ChromHMM (option -tensor); build.sh
   2p-tensor-java/          tensor-java's kernel with forward and backward on two threads (option -tensor); build.sh
+  tensor-native/           native tensor kernel libtensorfb (C++ backend; CUDA backend not written yet) called from
+                           tensor-java through Java's FFM API, with the Java kernel as fallback; Makefile
 input/                     the input of every version: bam/, cellmarkfiletable.txt, hg19.txt
+build_tensor.sh            builds every compiled tensor version (tensor-java, 2p-tensor-java, tensor-native)
 run_pipeline.sh            runs the pipeline with every version, one section each, with and without images
 plot_pipeline.py           end-to-end plot of the last run, 1, 2 or 4 threads x with or without images: out/end_to_end.png
 out/with-images/<version>/ results with ChromHMM's per-iteration images: binary/, model/, segmentation/, logs, times
@@ -31,16 +34,58 @@ benchmarks/                scaling benchmarks (threads, chromosomes, states) and
 | `tensor-numpy`, `tensor-numba`, `tensor-numba-p4` | tensor version in Python |
 | `tensor-java`, `tensor-java-p4` | tensor version in Java |
 | `2p-tensor-java` | tensor version in Java, forward and backward pass on 2 threads, then the runs split between them |
+| `tensor-cpp` | Java ChromHMM calling the C++ kernel of `libtensorfb`: tensor-java's kernel ported operation for operation, same model to the last digit |
+| `tensor-cuda` | the same with the CUDA kernel (not written yet: section commented out) |
 
 `-p 4` switches ChromHMM from its default incremental EM to standard Baum-Welch with one chromosome per thread, as Java does.
 `2p-tensor-java` keeps the default incremental EM and uses 2 threads inside each chromosome.
 
-## Run
+## Dependencies
 
-Needs Java with a JDK 17+ compiler, and Python 3 with NumPy, numba and matplotlib (pytest for the tests).
+| Needed for | Dependency | Tested with |
+| --- | --- | --- |
+| `java`, `tensor-java`, `2p-tensor-java` | Java runtime 17+; JDK 17+ (`javac`, `jar`) to build | Java 25 |
+| `tensor-native` | JDK 22+ (the FFM API), `make`, `g++` (C++17) | JDK 25, GCC 16, GNU Make 4.4 |
+| `tensor-native`, CUDA backend (optional) | CUDA toolkit (`nvcc`) | not installed yet |
+| `port-*`, `tensor-*` in Python, plots | Python 3 with NumPy, numba, matplotlib; pytest for the tests | Python 3.14, NumPy 2.4, numba 0.64, matplotlib 3.10 |
+| Pipeline | `taskset` (util-linux), GNU `time` (`/usr/bin/time`) | |
+| Cutting the input BAMs (already in `input/`) | `samtools` | 1.25 |
+
+On Fedora: `sudo dnf install java-25-openjdk-devel gcc-c++ make samtools util-linux time`, and
+`pip install numpy numba matplotlib pytest`.
+
+## Build
+
+Run from the repository root. `./build_tensor.sh` runs the three builds below in order. Build before running the
+pipeline: `run_pipeline.sh` does not build, it checks that the jars and the C++ library are there and stops otherwise.
 
 ```bash
-./run_pipeline.sh                    # comment out a section to skip a version
+implementations/tensor-java/build.sh       # -> implementations/tensor-java/ChromHMM.jar
+implementations/2p-tensor-java/build.sh    # -> implementations/2p-tensor-java/ChromHMM.jar
+make -C implementations/tensor-native      # -> implementations/tensor-native/build/ChromHMM.jar, libtensorfb_cpu.so,
+                                           #    and libtensorfb_cuda.so if nvcc is installed
+```
+
+Each build compiles the modified classes against the original `chromhmm/ChromHMM.jar` and adds them to a copy of it.
+`make -C implementations/tensor-native` also takes `cpu`, `cuda`, `jar` or `clean`. It picks the newest `javac`
+under `/usr/lib/jvm`; to use another one: `make -C implementations/tensor-native JAVAC=<path to javac>`.
+The Python versions need no build: numba compiles them on the first call.
+
+The native jar chooses its kernel when Java starts. Without `-Dtensorfb.library`, it runs the Java kernel, as
+`tensor-java` does:
+
+```bash
+java --enable-native-access=ALL-UNNAMED \
+     -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so \
+     -jar implementations/tensor-native/build/ChromHMM.jar LearnModel -tensor ...
+```
+
+## Run
+
+```bash
+./build_tensor.sh                    # once, and after every change to the Java or native code
+./run_pipeline.sh full               # every chromosome; or a list and ranges: 19,21,22,Y  1-5  1-5,9,X
+                                     # comment out a section to skip a version
 python3 plot_pipeline.py             # times and speedups over the original, with and without images;
                                      # also checks each segmentation against Java's
 python3 -m pytest implementations/tensor/test_ChromHMM.py

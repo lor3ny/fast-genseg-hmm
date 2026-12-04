@@ -14,30 +14,71 @@
 #
 # Input (the same for every version), in input/:
 #   bam/                   the H3K4me3 BAM files of H1-hESC, one per chromosome (chr1-22, chrX, chrY)
-#   cellmarkfiletable.txt  which BAM file holds which mark of which cell (all one track: H1-hESC, H3K4me3)
+#   cellmarkfiletable.txt  which BAM file holds which mark of which cell (all one track: H1-hESC, H3K4me3); the
+#                          rows of the chromosomes chosen by the parameter go to out/cellmarkfiletable.txt
 #   hg19.txt               the hg19 chromosome sizes (the BAM files are aligned to hg19), from chromhmm/CHROMSIZES
 #
 # Every version uses the same settings: 200 bp bins, 8 states, random initialization (seed 999), no BED and no
 # browser at the end of training. Without -p, training is ChromHMM's default incremental EM on one thread; with
-# -p 4 it is standard Baum-Welch with one chromosome per thread (24 chromosomes here), a slightly different model.
+# -p 4 it is standard Baum-Welch with one chromosome per thread (the chromosomes chosen), a slightly different model.
 # 2p-tensor-java trains and segments on 2 threads (forward and backward pass at the same time) without -p.
 # Each step runs on its own fast core (taskset: CPU 2, CPUs 2-3 for 2p-tensor-java, and CPUs 0-3 for -p 4; the four
 # Zen 5 cores of this machine): on another machine, change or remove the taskset prefixes. For steady times, switch
 # the machine's power profile to performance first.
 #
-# Run from the repository root:   ./run_pipeline.sh     then   python3 plot_pipeline.py
+# The chromosomes are the one parameter:
+#   ./run_pipeline.sh full          every chromosome of input/cellmarkfiletable.txt
+#   ./run_pipeline.sh 19,21,22,Y    a list, separated by commas
+#   ./run_pipeline.sh 1-5           a range, with a dash; lists and ranges mix: 1-5,9,X
+# The rows of the chosen chromosomes are copied to out/cellmarkfiletable.txt, which every version binarizes.
+#
+# Run from the repository root:   ./build_tensor.sh   then   ./run_pipeline.sh full   then   python3 plot_pipeline.py
 set -e
+
+
+# The chromosomes: "full", or the list with its ranges expanded (1-3,X -> 1 2 3 X). Stop on a missing parameter or
+# on a chromosome that input/cellmarkfiletable.txt does not have, before anything is deleted.
+if [ $# -ne 1 ]; then echo "usage: ./run_pipeline.sh full | 19,21,22 | 1-5 | 1-5,9,X"; exit 1; fi
+chromosomes=""
+if [ "$1" != "full" ]; then
+    for part in ${1//,/ }; do
+        case $part in
+            *-*) chromosomes="$chromosomes $(seq -s ' ' ${part%-*} ${part#*-})" ;;
+            *)   chromosomes="$chromosomes $part" ;;
+        esac
+    done
+    for chromosome in $chromosomes; do
+        grep -q "chr$chromosome\.bam$" input/cellmarkfiletable.txt || { echo "chromosome $chromosome is not in input/cellmarkfiletable.txt"; exit 1; }
+    done
+fi
+
+
+# 0. Check that the compiled versions are built (./build_tensor.sh builds them) and stop if one is missing, before
+#    anything is deleted. tensor-java and 2p-tensor-java need their jars, tensor-cpp the native jar and the CPU
+#    library, tensor-cuda the CUDA library (check commented out with its section).
+test -f implementations/tensor-java/ChromHMM.jar || { echo "implementations/tensor-java/ChromHMM.jar missing: run ./build_tensor.sh"; exit 1; }
+test -f implementations/2p-tensor-java/ChromHMM.jar || { echo "implementations/2p-tensor-java/ChromHMM.jar missing: run ./build_tensor.sh"; exit 1; }
+test -f implementations/tensor-native/build/ChromHMM.jar || { echo "implementations/tensor-native/build/ChromHMM.jar missing: run ./build_tensor.sh"; exit 1; }
+test -f implementations/tensor-native/build/libtensorfb_cpu.so || { echo "implementations/tensor-native/build/libtensorfb_cpu.so missing: run ./build_tensor.sh"; exit 1; }
+# test -f implementations/tensor-native/build/libtensorfb_cuda.so || { echo "implementations/tensor-native/build/libtensorfb_cuda.so missing: install nvcc and run ./build_tensor.sh"; exit 1; }
 
 
 # Remove the results of earlier runs.
 rm -rf out
 
 
-# 0. Build the Java ChromHMM with the tensor forward-backward (implementations/tensor-java/ChromHMM.jar),
-#    needed by the tensor-java sections, and the one with forward and backward on two threads
-#    (implementations/2p-tensor-java/ChromHMM.jar), needed by the 2p-tensor-java section. Not timed.
-implementations/tensor-java/build.sh
-implementations/2p-tensor-java/build.sh
+# The cell-mark table of this run: every row for "full", else the rows of the chosen chromosomes, each once.
+mkdir -p out
+if [ "$1" = "full" ]; then
+    cp input/cellmarkfiletable.txt out/cellmarkfiletable.txt
+else
+    for chromosome in $(echo $chromosomes | tr ' ' '\n' | sort -u -V); do
+        grep "chr$chromosome\.bam$" input/cellmarkfiletable.txt >> out/cellmarkfiletable.txt
+    done
+fi
+echo "--- chromosomes: $(cut -f3 out/cellmarkfiletable.txt | sed 's/.*\(chr[^.]*\)\.bam$/\1/' | tr '\n' ' ')"
+
+
 
 
 
@@ -47,7 +88,7 @@ mkdir -p out/with-images/java out/no-images/java
 #   with the images
 /usr/bin/time -f %e -o out/with-images/java/time_binarize.txt taskset -c 2 \
     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/java/binary > out/with-images/java/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/java/binary > out/with-images/java/binarize.log 2>&1
 /usr/bin/time -f %e -o out/with-images/java/time_learnmodel.txt taskset -c 2 \
     java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -init random -nobed -noautoopen \
     out/with-images/java/binary out/with-images/java/model 8 hg19 > out/with-images/java/learnmodel.log 2>&1
@@ -57,7 +98,7 @@ mkdir -p out/with-images/java out/no-images/java
 #   without the images (-noimage)
 /usr/bin/time -f %e -o out/no-images/java/time_binarize.txt taskset -c 2 \
     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/java/binary > out/no-images/java/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/java/binary > out/no-images/java/binarize.log 2>&1
 /usr/bin/time -f %e -o out/no-images/java/time_learnmodel.txt taskset -c 2 \
     java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -noimage -init random -nobed -noautoopen \
     out/no-images/java/binary out/no-images/java/model 8 hg19 > out/no-images/java/learnmodel.log 2>&1
@@ -67,28 +108,29 @@ mkdir -p out/with-images/java out/no-images/java
 
 
 # java-p4: the original Java ChromHMM, training on 4 threads (-p 4).
-echo "--- java-p4"
-mkdir -p out/with-images/java-p4 out/no-images/java-p4
+# Multithreaded (-p 4): commented out, only the single-thread versions and 2p-tensor-java run.
+# echo "--- java-p4"
+# mkdir -p out/with-images/java-p4 out/no-images/java-p4
 #   with the images
-/usr/bin/time -f %e -o out/with-images/java-p4/time_binarize.txt taskset -c 2 \
-    java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/java-p4/binary > out/with-images/java-p4/binarize.log 2>&1
-/usr/bin/time -f %e -o out/with-images/java-p4/time_learnmodel.txt taskset -c 0-3 \
-    java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -p 4 -init random -nobed -noautoopen \
-    out/with-images/java-p4/binary out/with-images/java-p4/model 8 hg19 > out/with-images/java-p4/learnmodel.log 2>&1
-/usr/bin/time -f %e -o out/with-images/java-p4/time_segmentation.txt taskset -c 2 \
-    java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation \
-    out/with-images/java-p4/model/model_8_999.txt out/with-images/java-p4/binary out/with-images/java-p4/segmentation > out/with-images/java-p4/segmentation.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/java-p4/time_binarize.txt taskset -c 2 \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/java-p4/binary > out/with-images/java-p4/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/java-p4/time_learnmodel.txt taskset -c 0-3 \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -p 4 -init random -nobed -noautoopen \
+#     out/with-images/java-p4/binary out/with-images/java-p4/model 8 hg19 > out/with-images/java-p4/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/java-p4/time_segmentation.txt taskset -c 2 \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation \
+#     out/with-images/java-p4/model/model_8_999.txt out/with-images/java-p4/binary out/with-images/java-p4/segmentation > out/with-images/java-p4/segmentation.log 2>&1
 #   without the images (-noimage)
-/usr/bin/time -f %e -o out/no-images/java-p4/time_binarize.txt taskset -c 2 \
-    java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/java-p4/binary > out/no-images/java-p4/binarize.log 2>&1
-/usr/bin/time -f %e -o out/no-images/java-p4/time_learnmodel.txt taskset -c 0-3 \
-    java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -noimage -p 4 -init random -nobed -noautoopen \
-    out/no-images/java-p4/binary out/no-images/java-p4/model 8 hg19 > out/no-images/java-p4/learnmodel.log 2>&1
-/usr/bin/time -f %e -o out/no-images/java-p4/time_segmentation.txt taskset -c 2 \
-    java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation \
-    out/no-images/java-p4/model/model_8_999.txt out/no-images/java-p4/binary out/no-images/java-p4/segmentation > out/no-images/java-p4/segmentation.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/java-p4/time_binarize.txt taskset -c 2 \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/java-p4/binary > out/no-images/java-p4/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/java-p4/time_learnmodel.txt taskset -c 0-3 \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -noimage -p 4 -init random -nobed -noautoopen \
+#     out/no-images/java-p4/binary out/no-images/java-p4/model 8 hg19 > out/no-images/java-p4/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/java-p4/time_segmentation.txt taskset -c 2 \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation \
+#     out/no-images/java-p4/model/model_8_999.txt out/no-images/java-p4/binary out/no-images/java-p4/segmentation > out/no-images/java-p4/segmentation.log 2>&1
 
 
 # port-python: the Python port as plain Python (implementations/port/). Training takes about 3 hours
@@ -98,7 +140,7 @@ mkdir -p out/with-images/java-p4 out/no-images/java-p4
 # #   with the images
 # /usr/bin/time -f %e -o out/with-images/port-python/time_binarize.txt taskset -c 2 \
 #     python3 implementations/port/ChromHMM.py --numba-jit=no BinarizeBam \
-#     input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/port-python/binary > out/with-images/port-python/binarize.log 2>&1
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/port-python/binary > out/with-images/port-python/binarize.log 2>&1
 # /usr/bin/time -f %e -o out/with-images/port-python/time_learnmodel.txt taskset -c 2 \
 #     python3 implementations/port/ChromHMM.py --numba-jit=no LearnModel \
 #     out/with-images/port-python/binary out/with-images/port-python/model 8 > out/with-images/port-python/learnmodel.log 2>&1
@@ -108,7 +150,7 @@ mkdir -p out/with-images/java-p4 out/no-images/java-p4
 # #   without the images (-noimage)
 # /usr/bin/time -f %e -o out/no-images/port-python/time_binarize.txt taskset -c 2 \
 #     python3 implementations/port/ChromHMM.py --numba-jit=no BinarizeBam \
-#     input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/port-python/binary > out/no-images/port-python/binarize.log 2>&1
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/port-python/binary > out/no-images/port-python/binarize.log 2>&1
 # /usr/bin/time -f %e -o out/no-images/port-python/time_learnmodel.txt taskset -c 2 \
 #     python3 implementations/port/ChromHMM.py --numba-jit=no LearnModel -noimage \
 #     out/no-images/port-python/binary out/no-images/port-python/model 8 > out/no-images/port-python/learnmodel.log 2>&1
@@ -123,7 +165,7 @@ mkdir -p out/with-images/port-numba out/no-images/port-numba
 #   with the images
 /usr/bin/time -f %e -o out/with-images/port-numba/time_binarize.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py --numba-jit=yes BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/port-numba/binary > out/with-images/port-numba/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/port-numba/binary > out/with-images/port-numba/binarize.log 2>&1
 /usr/bin/time -f %e -o out/with-images/port-numba/time_learnmodel.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py --numba-jit=yes LearnModel \
     out/with-images/port-numba/binary out/with-images/port-numba/model 8 > out/with-images/port-numba/learnmodel.log 2>&1
@@ -133,7 +175,7 @@ mkdir -p out/with-images/port-numba out/no-images/port-numba
 #   without the images (-noimage)
 /usr/bin/time -f %e -o out/no-images/port-numba/time_binarize.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py --numba-jit=yes BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/port-numba/binary > out/no-images/port-numba/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/port-numba/binary > out/no-images/port-numba/binarize.log 2>&1
 /usr/bin/time -f %e -o out/no-images/port-numba/time_learnmodel.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py --numba-jit=yes LearnModel -noimage \
     out/no-images/port-numba/binary out/no-images/port-numba/model 8 > out/no-images/port-numba/learnmodel.log 2>&1
@@ -149,7 +191,7 @@ mkdir -p out/with-images/tensor-numpy out/no-images/tensor-numpy
 #   with the images
 /usr/bin/time -f %e -o out/with-images/tensor-numpy/time_binarize.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/tensor-numpy/binary > out/with-images/tensor-numpy/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/tensor-numpy/binary > out/with-images/tensor-numpy/binarize.log 2>&1
 /usr/bin/time -f %e -o out/with-images/tensor-numpy/time_learnmodel.txt taskset -c 2 \
     python3 implementations/tensor/ChromHMM.py --numba-jit=no LearnModel \
     out/with-images/tensor-numpy/binary out/with-images/tensor-numpy/model 8 > out/with-images/tensor-numpy/learnmodel.log 2>&1
@@ -159,7 +201,7 @@ mkdir -p out/with-images/tensor-numpy out/no-images/tensor-numpy
 #   without the images (-noimage)
 /usr/bin/time -f %e -o out/no-images/tensor-numpy/time_binarize.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/tensor-numpy/binary > out/no-images/tensor-numpy/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/tensor-numpy/binary > out/no-images/tensor-numpy/binarize.log 2>&1
 /usr/bin/time -f %e -o out/no-images/tensor-numpy/time_learnmodel.txt taskset -c 2 \
     python3 implementations/tensor/ChromHMM.py --numba-jit=no LearnModel -noimage \
     out/no-images/tensor-numpy/binary out/no-images/tensor-numpy/model 8 > out/no-images/tensor-numpy/learnmodel.log 2>&1
@@ -174,7 +216,7 @@ mkdir -p out/with-images/tensor-numba out/no-images/tensor-numba
 #   with the images
 /usr/bin/time -f %e -o out/with-images/tensor-numba/time_binarize.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/tensor-numba/binary > out/with-images/tensor-numba/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/tensor-numba/binary > out/with-images/tensor-numba/binarize.log 2>&1
 /usr/bin/time -f %e -o out/with-images/tensor-numba/time_learnmodel.txt taskset -c 2 \
     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel \
     out/with-images/tensor-numba/binary out/with-images/tensor-numba/model 8 > out/with-images/tensor-numba/learnmodel.log 2>&1
@@ -184,7 +226,7 @@ mkdir -p out/with-images/tensor-numba out/no-images/tensor-numba
 #   without the images (-noimage)
 /usr/bin/time -f %e -o out/no-images/tensor-numba/time_binarize.txt taskset -c 2 \
     python3 implementations/port/ChromHMM.py BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/tensor-numba/binary > out/no-images/tensor-numba/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/tensor-numba/binary > out/no-images/tensor-numba/binarize.log 2>&1
 /usr/bin/time -f %e -o out/no-images/tensor-numba/time_learnmodel.txt taskset -c 2 \
     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -noimage \
     out/no-images/tensor-numba/binary out/no-images/tensor-numba/model 8 > out/no-images/tensor-numba/learnmodel.log 2>&1
@@ -194,28 +236,29 @@ mkdir -p out/with-images/tensor-numba out/no-images/tensor-numba
 
 
 # tensor-numba-p4: the tensor formulation in Python with numba, training on 4 threads (-p 4).
-echo "--- tensor-numba-p4"
-mkdir -p out/with-images/tensor-numba-p4 out/no-images/tensor-numba-p4
+# Multithreaded (-p 4): commented out, only the single-thread versions and 2p-tensor-java run.
+# echo "--- tensor-numba-p4"
+# mkdir -p out/with-images/tensor-numba-p4 out/no-images/tensor-numba-p4
 #   with the images
-/usr/bin/time -f %e -o out/with-images/tensor-numba-p4/time_binarize.txt taskset -c 2 \
-    python3 implementations/port/ChromHMM.py BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/tensor-numba-p4/binary > out/with-images/tensor-numba-p4/binarize.log 2>&1
-/usr/bin/time -f %e -o out/with-images/tensor-numba-p4/time_learnmodel.txt taskset -c 0-3 \
-    python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -p 4 \
-    out/with-images/tensor-numba-p4/binary out/with-images/tensor-numba-p4/model 8 > out/with-images/tensor-numba-p4/learnmodel.log 2>&1
-/usr/bin/time -f %e -o out/with-images/tensor-numba-p4/time_segmentation.txt taskset -c 2 \
-    python3 implementations/tensor/ChromHMM.py --numba-jit=yes MakeSegmentation \
-    out/with-images/tensor-numba-p4/model/model_8_999.txt out/with-images/tensor-numba-p4/binary out/with-images/tensor-numba-p4/segmentation > out/with-images/tensor-numba-p4/segmentation.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-numba-p4/time_binarize.txt taskset -c 2 \
+#     python3 implementations/port/ChromHMM.py BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/tensor-numba-p4/binary > out/with-images/tensor-numba-p4/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-numba-p4/time_learnmodel.txt taskset -c 0-3 \
+#     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -p 4 \
+#     out/with-images/tensor-numba-p4/binary out/with-images/tensor-numba-p4/model 8 > out/with-images/tensor-numba-p4/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-numba-p4/time_segmentation.txt taskset -c 2 \
+#     python3 implementations/tensor/ChromHMM.py --numba-jit=yes MakeSegmentation \
+#     out/with-images/tensor-numba-p4/model/model_8_999.txt out/with-images/tensor-numba-p4/binary out/with-images/tensor-numba-p4/segmentation > out/with-images/tensor-numba-p4/segmentation.log 2>&1
 #   without the images (-noimage)
-/usr/bin/time -f %e -o out/no-images/tensor-numba-p4/time_binarize.txt taskset -c 2 \
-    python3 implementations/port/ChromHMM.py BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/tensor-numba-p4/binary > out/no-images/tensor-numba-p4/binarize.log 2>&1
-/usr/bin/time -f %e -o out/no-images/tensor-numba-p4/time_learnmodel.txt taskset -c 0-3 \
-    python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -noimage -p 4 \
-    out/no-images/tensor-numba-p4/binary out/no-images/tensor-numba-p4/model 8 > out/no-images/tensor-numba-p4/learnmodel.log 2>&1
-/usr/bin/time -f %e -o out/no-images/tensor-numba-p4/time_segmentation.txt taskset -c 2 \
-    python3 implementations/tensor/ChromHMM.py --numba-jit=yes MakeSegmentation \
-    out/no-images/tensor-numba-p4/model/model_8_999.txt out/no-images/tensor-numba-p4/binary out/no-images/tensor-numba-p4/segmentation > out/no-images/tensor-numba-p4/segmentation.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-numba-p4/time_binarize.txt taskset -c 2 \
+#     python3 implementations/port/ChromHMM.py BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/tensor-numba-p4/binary > out/no-images/tensor-numba-p4/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-numba-p4/time_learnmodel.txt taskset -c 0-3 \
+#     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -noimage -p 4 \
+#     out/no-images/tensor-numba-p4/binary out/no-images/tensor-numba-p4/model 8 > out/no-images/tensor-numba-p4/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-numba-p4/time_segmentation.txt taskset -c 2 \
+#     python3 implementations/tensor/ChromHMM.py --numba-jit=yes MakeSegmentation \
+#     out/no-images/tensor-numba-p4/model/model_8_999.txt out/no-images/tensor-numba-p4/binary out/no-images/tensor-numba-p4/segmentation > out/no-images/tensor-numba-p4/segmentation.log 2>&1
 
 
 # tensor-java: the Java ChromHMM with the tensor forward-backward (implementations/tensor-java/, option -tensor).
@@ -224,7 +267,7 @@ mkdir -p out/with-images/tensor-java out/no-images/tensor-java
 #   with the images
 /usr/bin/time -f %e -o out/with-images/tensor-java/time_binarize.txt taskset -c 2 \
     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/tensor-java/binary > out/with-images/tensor-java/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/tensor-java/binary > out/with-images/tensor-java/binarize.log 2>&1
 /usr/bin/time -f %e -o out/with-images/tensor-java/time_learnmodel.txt taskset -c 2 \
     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar LearnModel -tensor -init random -nobed -noautoopen \
     out/with-images/tensor-java/binary out/with-images/tensor-java/model 8 hg19 > out/with-images/tensor-java/learnmodel.log 2>&1
@@ -234,7 +277,7 @@ mkdir -p out/with-images/tensor-java out/no-images/tensor-java
 #   without the images (-noimage)
 /usr/bin/time -f %e -o out/no-images/tensor-java/time_binarize.txt taskset -c 2 \
     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/tensor-java/binary > out/no-images/tensor-java/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/tensor-java/binary > out/no-images/tensor-java/binarize.log 2>&1
 /usr/bin/time -f %e -o out/no-images/tensor-java/time_learnmodel.txt taskset -c 2 \
     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar LearnModel -tensor -noimage -init random -nobed -noautoopen \
     out/no-images/tensor-java/binary out/no-images/tensor-java/model 8 hg19 > out/no-images/tensor-java/learnmodel.log 2>&1
@@ -244,28 +287,29 @@ mkdir -p out/with-images/tensor-java out/no-images/tensor-java
 
 
 # tensor-java-p4: the Java ChromHMM with the tensor forward-backward, training on 4 threads (-p 4).
-echo "--- tensor-java-p4"
-mkdir -p out/with-images/tensor-java-p4 out/no-images/tensor-java-p4
+# Multithreaded (-p 4): commented out, only the single-thread versions and 2p-tensor-java run.
+# echo "--- tensor-java-p4"
+# mkdir -p out/with-images/tensor-java-p4 out/no-images/tensor-java-p4
 #   with the images
-/usr/bin/time -f %e -o out/with-images/tensor-java-p4/time_binarize.txt taskset -c 2 \
-    java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/tensor-java-p4/binary > out/with-images/tensor-java-p4/binarize.log 2>&1
-/usr/bin/time -f %e -o out/with-images/tensor-java-p4/time_learnmodel.txt taskset -c 0-3 \
-    java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar LearnModel -tensor -p 4 -init random -nobed -noautoopen \
-    out/with-images/tensor-java-p4/binary out/with-images/tensor-java-p4/model 8 hg19 > out/with-images/tensor-java-p4/learnmodel.log 2>&1
-/usr/bin/time -f %e -o out/with-images/tensor-java-p4/time_segmentation.txt taskset -c 2 \
-    java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar MakeSegmentation -tensor \
-    out/with-images/tensor-java-p4/model/model_8_999.txt out/with-images/tensor-java-p4/binary out/with-images/tensor-java-p4/segmentation > out/with-images/tensor-java-p4/segmentation.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-java-p4/time_binarize.txt taskset -c 2 \
+#     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/tensor-java-p4/binary > out/with-images/tensor-java-p4/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-java-p4/time_learnmodel.txt taskset -c 0-3 \
+#     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar LearnModel -tensor -p 4 -init random -nobed -noautoopen \
+#     out/with-images/tensor-java-p4/binary out/with-images/tensor-java-p4/model 8 hg19 > out/with-images/tensor-java-p4/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-java-p4/time_segmentation.txt taskset -c 2 \
+#     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar MakeSegmentation -tensor \
+#     out/with-images/tensor-java-p4/model/model_8_999.txt out/with-images/tensor-java-p4/binary out/with-images/tensor-java-p4/segmentation > out/with-images/tensor-java-p4/segmentation.log 2>&1
 #   without the images (-noimage)
-/usr/bin/time -f %e -o out/no-images/tensor-java-p4/time_binarize.txt taskset -c 2 \
-    java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/tensor-java-p4/binary > out/no-images/tensor-java-p4/binarize.log 2>&1
-/usr/bin/time -f %e -o out/no-images/tensor-java-p4/time_learnmodel.txt taskset -c 0-3 \
-    java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar LearnModel -tensor -noimage -p 4 -init random -nobed -noautoopen \
-    out/no-images/tensor-java-p4/binary out/no-images/tensor-java-p4/model 8 hg19 > out/no-images/tensor-java-p4/learnmodel.log 2>&1
-/usr/bin/time -f %e -o out/no-images/tensor-java-p4/time_segmentation.txt taskset -c 2 \
-    java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar MakeSegmentation -tensor \
-    out/no-images/tensor-java-p4/model/model_8_999.txt out/no-images/tensor-java-p4/binary out/no-images/tensor-java-p4/segmentation > out/no-images/tensor-java-p4/segmentation.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-java-p4/time_binarize.txt taskset -c 2 \
+#     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/tensor-java-p4/binary > out/no-images/tensor-java-p4/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-java-p4/time_learnmodel.txt taskset -c 0-3 \
+#     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar LearnModel -tensor -noimage -p 4 -init random -nobed -noautoopen \
+#     out/no-images/tensor-java-p4/binary out/no-images/tensor-java-p4/model 8 hg19 > out/no-images/tensor-java-p4/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-java-p4/time_segmentation.txt taskset -c 2 \
+#     java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar MakeSegmentation -tensor \
+#     out/no-images/tensor-java-p4/model/model_8_999.txt out/no-images/tensor-java-p4/binary out/no-images/tensor-java-p4/segmentation > out/no-images/tensor-java-p4/segmentation.log 2>&1
 
 
 # 2p-tensor-java: the Java ChromHMM with the tensor forward-backward, forward and backward pass on two threads
@@ -275,7 +319,7 @@ mkdir -p out/with-images/2p-tensor-java out/no-images/2p-tensor-java
 #   with the images
 /usr/bin/time -f %e -o out/with-images/2p-tensor-java/time_binarize.txt taskset -c 2 \
     java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/with-images/2p-tensor-java/binary > out/with-images/2p-tensor-java/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/2p-tensor-java/binary > out/with-images/2p-tensor-java/binarize.log 2>&1
 /usr/bin/time -f %e -o out/with-images/2p-tensor-java/time_learnmodel.txt taskset -c 2,3 \
     java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar LearnModel -tensor -init random -nobed -noautoopen \
     out/with-images/2p-tensor-java/binary out/with-images/2p-tensor-java/model 8 hg19 > out/with-images/2p-tensor-java/learnmodel.log 2>&1
@@ -285,10 +329,62 @@ mkdir -p out/with-images/2p-tensor-java out/no-images/2p-tensor-java
 #   without the images (-noimage)
 /usr/bin/time -f %e -o out/no-images/2p-tensor-java/time_binarize.txt taskset -c 2 \
     java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar BinarizeBam \
-    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no-images/2p-tensor-java/binary > out/no-images/2p-tensor-java/binarize.log 2>&1
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/2p-tensor-java/binary > out/no-images/2p-tensor-java/binarize.log 2>&1
 /usr/bin/time -f %e -o out/no-images/2p-tensor-java/time_learnmodel.txt taskset -c 2,3 \
     java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar LearnModel -tensor -noimage -init random -nobed -noautoopen \
     out/no-images/2p-tensor-java/binary out/no-images/2p-tensor-java/model 8 hg19 > out/no-images/2p-tensor-java/learnmodel.log 2>&1
 /usr/bin/time -f %e -o out/no-images/2p-tensor-java/time_segmentation.txt taskset -c 2,3 \
     java -Xmx8000M -jar implementations/2p-tensor-java/ChromHMM.jar MakeSegmentation -tensor \
     out/no-images/2p-tensor-java/model/model_8_999.txt out/no-images/2p-tensor-java/binary out/no-images/2p-tensor-java/segmentation > out/no-images/2p-tensor-java/segmentation.log 2>&1
+
+
+# tensor-cpp: the Java ChromHMM calling the C++ tensor kernel of libtensorfb (implementations/tensor-native/, option
+# -tensor, the library given by -Dtensorfb.library).
+echo "--- tensor-cpp"
+mkdir -p out/with-images/tensor-cpp out/no-images/tensor-cpp
+#   with the images
+/usr/bin/time -f %e -o out/with-images/tensor-cpp/time_binarize.txt taskset -c 2 \
+    java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar BinarizeBam \
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/tensor-cpp/binary > out/with-images/tensor-cpp/binarize.log 2>&1
+/usr/bin/time -f %e -o out/with-images/tensor-cpp/time_learnmodel.txt taskset -c 2 \
+    java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar LearnModel -tensor -init random -nobed -noautoopen \
+    out/with-images/tensor-cpp/binary out/with-images/tensor-cpp/model 8 hg19 > out/with-images/tensor-cpp/learnmodel.log 2>&1
+/usr/bin/time -f %e -o out/with-images/tensor-cpp/time_segmentation.txt taskset -c 2 \
+    java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar MakeSegmentation -tensor \
+    out/with-images/tensor-cpp/model/model_8_999.txt out/with-images/tensor-cpp/binary out/with-images/tensor-cpp/segmentation > out/with-images/tensor-cpp/segmentation.log 2>&1
+#   without the images (-noimage)
+/usr/bin/time -f %e -o out/no-images/tensor-cpp/time_binarize.txt taskset -c 2 \
+    java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar BinarizeBam \
+    input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/tensor-cpp/binary > out/no-images/tensor-cpp/binarize.log 2>&1
+/usr/bin/time -f %e -o out/no-images/tensor-cpp/time_learnmodel.txt taskset -c 2 \
+    java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar LearnModel -tensor -noimage -init random -nobed -noautoopen \
+    out/no-images/tensor-cpp/binary out/no-images/tensor-cpp/model 8 hg19 > out/no-images/tensor-cpp/learnmodel.log 2>&1
+/usr/bin/time -f %e -o out/no-images/tensor-cpp/time_segmentation.txt taskset -c 2 \
+    java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar MakeSegmentation -tensor \
+    out/no-images/tensor-cpp/model/model_8_999.txt out/no-images/tensor-cpp/binary out/no-images/tensor-cpp/segmentation > out/no-images/tensor-cpp/segmentation.log 2>&1
+
+
+# tensor-cuda: the Java ChromHMM calling the CUDA tensor kernel of libtensorfb (implementations/tensor-native/, option
+# -tensor). Commented out until src/cuda/tensorfb.cu has its kernel; needs "make -C implementations/tensor-native cuda".
+# echo "--- tensor-cuda"
+# mkdir -p out/with-images/tensor-cuda out/no-images/tensor-cuda
+# #   with the images
+# /usr/bin/time -f %e -o out/with-images/tensor-cuda/time_binarize.txt taskset -c 2 \
+#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cuda.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/with-images/tensor-cuda/binary > out/with-images/tensor-cuda/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-cuda/time_learnmodel.txt taskset -c 2 \
+#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cuda.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar LearnModel -tensor -init random -nobed -noautoopen \
+#     out/with-images/tensor-cuda/binary out/with-images/tensor-cuda/model 8 hg19 > out/with-images/tensor-cuda/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/with-images/tensor-cuda/time_segmentation.txt taskset -c 2 \
+#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cuda.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar MakeSegmentation -tensor \
+#     out/with-images/tensor-cuda/model/model_8_999.txt out/with-images/tensor-cuda/binary out/with-images/tensor-cuda/segmentation > out/with-images/tensor-cuda/segmentation.log 2>&1
+# #   without the images (-noimage)
+# /usr/bin/time -f %e -o out/no-images/tensor-cuda/time_binarize.txt taskset -c 2 \
+#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cuda.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar BinarizeBam \
+#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/no-images/tensor-cuda/binary > out/no-images/tensor-cuda/binarize.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-cuda/time_learnmodel.txt taskset -c 2 \
+#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cuda.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar LearnModel -tensor -noimage -init random -nobed -noautoopen \
+#     out/no-images/tensor-cuda/binary out/no-images/tensor-cuda/model 8 hg19 > out/no-images/tensor-cuda/learnmodel.log 2>&1
+# /usr/bin/time -f %e -o out/no-images/tensor-cuda/time_segmentation.txt taskset -c 2 \
+#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cuda.so -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar MakeSegmentation -tensor \
+#     out/no-images/tensor-cuda/model/model_8_999.txt out/no-images/tensor-cuda/binary out/no-images/tensor-cuda/segmentation > out/no-images/tensor-cuda/segmentation.log 2>&1

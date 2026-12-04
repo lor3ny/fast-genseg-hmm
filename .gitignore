@@ -70,3 +70,6 @@ Testing/
 
 # Python bytecode
 __pycache__/
+
+# the Makefile of the native tensor library (the CMake rule above ignores every Makefile)
+!implementations/tensor-native/Makefile

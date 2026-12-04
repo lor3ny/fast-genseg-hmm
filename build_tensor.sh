@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Builds every compiled tensor version. The Python versions need no build (numba compiles them on the first call).
+#
+# Run from the repository root:   ./build_tensor.sh
+set -e
+
+# tensor-java: the Java ChromHMM with the tensor forward-backward (JDK 17+)
+#   -> implementations/tensor-java/ChromHMM.jar
+implementations/tensor-java/build.sh
+
+# 2p-tensor-java: the same, with the forward and the backward pass on two threads (JDK 17+)
+#   -> implementations/2p-tensor-java/ChromHMM.jar
+implementations/2p-tensor-java/build.sh
+
+# tensor-native: the Java ChromHMM calling the native tensor library, and the library (JDK 22+, make, g++; nvcc for
+# the CUDA backend, built only if nvcc is installed)
+#   -> implementations/tensor-native/build/ChromHMM.jar, libtensorfb_cpu.so, libtensorfb_cuda.so
+make -C implementations/tensor-native

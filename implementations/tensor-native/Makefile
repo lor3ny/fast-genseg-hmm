@@ -1,0 +1,78 @@
+# Builds the native tensor forward-backward (libtensorfb) and the Java ChromHMM that calls it.
+#
+#   make           the jar, the CPU library, and the CUDA library if nvcc is installed
+#                                                  -> build/ChromHMM.jar, build/libtensorfb_cpu.so (, libtensorfb_cuda.so)
+#   make cpu       the CPU library only (C++)      -> build/libtensorfb_cpu.so
+#   make cuda      the CUDA library (needs nvcc)   -> build/libtensorfb_cuda.so
+#   make jar       the jar only                    -> build/ChromHMM.jar
+#   make clean     removes build/
+#
+# Run from this folder, or from the repository root:   make -C implementations/tensor-native
+#
+# The jar is the original ChromHMM jar with three classes replaced or added: tensor-java's ChromHMM.java (option
+# -tensor), unchanged; TensorForwardBackward.java of this folder, which calls the library; and tensor-java's pure-Java
+# kernel renamed TensorForwardBackwardJava, the fallback. Which library runs is chosen when Java starts:
+#   java --enable-native-access=ALL-UNNAMED -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so \
+#        -jar implementations/tensor-native/build/ChromHMM.jar LearnModel -tensor ...
+# Without -Dtensorfb.library the jar runs the Java kernel, like tensor-java.
+
+ROOT      = ../..
+TENSORJAVA = $(ROOT)/implementations/tensor-java/edu/mit/compbio/ChromHMM
+
+# C++ (CPU backend). -ffp-contract=off: no fused multiply-add, as in Java and in numba without fastmath, so that the
+# arithmetic is that of tensor-java operation for operation; the loops are still vectorised (-O3 -march=native).
+CXX       = g++
+CXXFLAGS  = -O3 -march=native -ffp-contract=off -std=c++17 -fPIC -Wall -Wextra -Iinclude
+
+# CUDA (GPU backend); -arch=native compiles for the GPU of this machine
+NVCC      = nvcc
+NVCCFLAGS = -O3 -std=c++17 -arch=native -Xcompiler -fPIC -Iinclude
+
+# Java: the FFM API needs a JDK 22+ compiler (Fedora: sudo dnf install java-25-openjdk-devel). The newest javac
+# under /usr/lib/jvm if there is one, else the one on the PATH; or give it:   make JAVAC=<path to javac>
+JAVAC     = $(lastword javac $(sort $(wildcard /usr/lib/jvm/java-2[2-9]*/bin/javac)))
+JAVASOURCES = $(TENSORJAVA)/ChromHMM.java \
+              java/edu/mit/compbio/ChromHMM/TensorForwardBackward.java \
+              java/edu/mit/compbio/ChromHMM/TensorNative.java \
+              build/java/TensorForwardBackwardJava.java
+
+.PHONY: all cpu cuda jar clean
+
+# the CUDA library only where nvcc is installed
+ifneq ($(shell command -v $(NVCC)),)
+all: jar cpu cuda
+else
+all: jar cpu
+	@echo "nvcc not found: CUDA library not built (only the C++ one)"
+endif
+
+cpu: build/libtensorfb_cpu.so
+
+cuda: build/libtensorfb_cuda.so
+
+jar: build/ChromHMM.jar
+
+build/libtensorfb_cpu.so: src/cpu/tensorfb.cpp include/tensorfb.h
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -shared -o $@ $<
+
+build/libtensorfb_cuda.so: src/cuda/tensorfb.cu include/tensorfb.h
+	@command -v $(NVCC) > /dev/null || { echo "nvcc not found: install the CUDA toolkit"; exit 1; }
+	mkdir -p build
+	$(NVCC) $(NVCCFLAGS) -shared -o $@ $<
+
+# tensor-java's pure-Java kernel, renamed: the parent class of this folder's TensorForwardBackward
+build/java/TensorForwardBackwardJava.java: $(TENSORJAVA)/TensorForwardBackward.java
+	mkdir -p build/java
+	sed 's/\bTensorForwardBackward\b/TensorForwardBackwardJava/g' $< > $@
+
+build/ChromHMM.jar: $(JAVASOURCES) $(ROOT)/chromhmm/ChromHMM.jar
+	@$(JAVAC) -version 2>&1 | awk '{ split($$2, v, "."); if (v[1] < 22) { print "$(JAVAC) is version " $$2 ": the FFM API needs JDK 22+ (see JAVAC in the Makefile)"; exit 1 } }'
+	rm -rf build/classes
+	$(JAVAC) -nowarn -encoding UTF-8 --release 22 -cp $(ROOT)/chromhmm/ChromHMM.jar -d build/classes $(JAVASOURCES)
+	cp $(ROOT)/chromhmm/ChromHMM.jar $@
+	jar uf $@ -C build/classes .
+	rm -rf build/classes
+
+clean:
+	rm -rf build
