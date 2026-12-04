@@ -90,6 +90,25 @@ def headerTags(szheader, szrecord, sztag):
     return values
 
 
+def chromosomeList(names):
+    # chromosomes in natural order, consecutive numbers as a range: chr1-22, chrX, chrY
+    def key(sz):
+        szname = sz[3:] if sz.startswith('chr') else sz
+        return (0, int(szname), '') if szname.isdigit() else (1, 0, szname)
+    names = sorted(set(names), key=key)
+    parts, nstart = [], 0
+    while nstart < len(names):
+        nend = nstart
+        while (nend + 1 < len(names) and key(names[nend])[0] == 0 and key(names[nend + 1])[0] == 0
+               and key(names[nend + 1])[1] == key(names[nend])[1] + 1):
+            nend += 1
+        parts.append(names[nstart] if nend - nstart < 2 else '%s-%d' % (names[nstart], key(names[nend])[1]))
+        if nend - nstart == 1:
+            parts.append(names[nend])
+        nstart = nend + 1
+    return ', '.join(parts)
+
+
 def describeInput():
     # two lines on the input: mark and cell names, chromosomes and bins; which alignment each chromosome comes from
     with open(os.path.join(INPUT, 'cellmarkfiletable.txt')) as f:
@@ -124,9 +143,9 @@ def describeInput():
     cells = list(dict.fromkeys(row[0] for row in table))
     lines = ['Input: mark%s %s, cell%s %s · %d chromosomes (%s), %.2fM bins' % (
         's' if len(marks) > 1 else '', ', '.join(marks), 's' if len(cells) > 1 else '', ', '.join(cells),
-        len(chromosomes), ', '.join(chromosomes), nbins / 1e6)]
+        len(chromosomes), chromosomeList(chromosomes), nbins / 1e6)]
     for szsource, regions in sources.items():
-        lines.append('%s taken from %s' % (', '.join(sorted(set(regions))), szsource))
+        lines.append('%s taken from %s' % (chromosomeList(regions), szsource))
     if not sources:
         lines.append('BAM files: ' + ', '.join(row[2] for row in table))
     return lines

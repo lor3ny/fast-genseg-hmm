@@ -14,7 +14,7 @@ implementations/
   tensor/                  tensor version in Python: NumPy, or compiled with numba (--numba-jit); tests
   tensor-java/             tensor version inside the Java ChromHMM (option -tensor); build.sh
   2p-tensor-java/          tensor-java's kernel with forward and backward on two threads (option -tensor); build.sh
-input/                     the input of every version: bam/, cellmarkfiletable.txt, hg38.txt
+input/                     the input of every version: bam/, cellmarkfiletable.txt, hg19.txt
 run_pipeline.sh            runs the pipeline with every version, one section each, with and without images
 plot_pipeline.py           end-to-end plot of the last run, 1, 2 or 4 threads x with or without images: out/end_to_end.png
 out/with-images/<version>/ results with ChromHMM's per-iteration images: binary/, model/, segmentation/, logs, times
@@ -48,6 +48,6 @@ python3 -m pytest implementations/tensor/test_ChromHMM.py
 
 ## Input
 
-ENCODE H3K4me3 ChIP-seq of H1-hESC (Broad Histone, replicate 1), one BAM per chromosome: chr19, chr21, chr22,
-chrY (1.07 M bins of 200 bp). The reads are aligned to hg19 but binned with hg38 chromosome sizes, so segmentation
-coordinates are hg19 positions.
+ENCODE H3K4me3 ChIP-seq of H1-hESC (Broad Histone, replicate 1), one BAM per chromosome, cut from the same hg19
+alignment: the whole genome, chr1-22, chrX, chrY (about 15.5 M bins of 200 bp). Everything uses hg19, the assembly
+the reads are aligned to: the chromosome sizes (input/hg19.txt, from chromhmm/CHROMSIZES) and ChromHMM's annotations.

@@ -122,7 +122,7 @@ def learnModel(program, bmulticore, nthreads, szbinarydir, numstates, bimages, s
     if bmulticore:
         command += ['-p', str(nthreads)]
     if program.startswith('java'):
-        command += ['-init', 'random', '-nobed', '-noautoopen', szbinarydir, szoutdir, str(numstates), 'hg38']
+        command += ['-init', 'random', '-nobed', '-noautoopen', szbinarydir, szoutdir, str(numstates), 'hg19']
     else:
         command += [szbinarydir, szoutdir, str(numstates)]
     if CPUS:
