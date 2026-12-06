@@ -1,11 +1,11 @@
 # plot_pipeline.py - the end-to-end time of every version that run_pipeline.sh ran, as a grid of bar plots:
-#   rows     the versions on one thread; the versions on 2 threads with the forward and backward pass at the same
-#            time (2p-...), repeated with tensor-java and the original for comparison; the versions trained on
-#            4 threads (-p 4). A row shows only when one of its versions ran.
+#   rows     "Sequential chromosomes": the chromosomes one after the other, on one thread, or on 2 threads inside
+#            each chromosome for 2p-tensor-java; the versions trained on 4 threads, one chromosome each (-p 4).
+#            A row shows only when one of its versions ran.
 #   columns  without the images (out/no-images/), then with them (out/with-images/)
 # One bar per version, split into its three steps (binarization, training, segmentation), labelled with its time and
 # its speedup over the baseline of its row in the same column: the original ChromHMM (java) on one thread for the
-# first two rows, the original ChromHMM on 4 threads (java-p4) for -p 4. Saved as out/end_to_end.png.
+# first row, the original ChromHMM on 4 threads (java-p4) for -p 4. Saved as out/end_to_end.png.
 # In each row the versions go from the fastest without images (top) to the slowest; below a dotted line come the
 # baselines (the Python port, then the original ChromHMM, always the bottom bar).
 # Under the title it describes the input, read from input/ and from the binary files in out/: the mark and cell
@@ -30,15 +30,15 @@ OUT = 'out'
 INPUT = 'input'
 # the two runs of every version, side by side: without the images on the left
 VARIANTS = [('no-images', 'without images (-noimage)'), ('with-images', 'with images')]
-# the rows: versions on one thread, versions on 2 threads with forward and backward at the same time (the folder
-# names start with 2p-), versions on 4 threads (-p 4, the folder names end in -p4)
-GROUPS = [('single', '1 thread'), ('2p', '2 threads, forward and backward in parallel'), ('p4', '4 threads (-p 4)')]
+# the rows: the chromosomes one after the other (one thread, or 2p-tensor-java's two threads inside each
+# chromosome), and the chromosomes in parallel on 4 threads (-p 4, the folder names end in -p4)
+GROUPS = [('single', 'Sequential chromosomes'), ('p4', '4 threads (-p 4)')]
 # each row's original ChromHMM, the baseline of its speedups
-ORIGINAL = {'single': 'java', '2p': 'java', 'p4': 'java-p4'}
+ORIGINAL = {'single': 'java', 'p4': 'java-p4'}
 # below the dotted line, in this order: the baselines, the original ChromHMM last
-BASELINES = {'single': ['port-python', 'port-numba', 'java'], '2p': ['java'], 'p4': ['java-p4']}
+BASELINES = {'single': ['port-python', 'port-numba', 'java'], 'p4': ['java-p4']}
 # versions of another row shown again in a row, for comparison
-SHARED = {'2p': ['tensor-java', 'java']}
+SHARED = {}
 NAME = {'java': 'Original ChromHMM (Java)', 'java-p4': 'Original ChromHMM (Java, -p 4)'}   # other versions: folder
 # the versions in the order of run_pipeline.sh; any other folder with times comes after them
 ORDER = ['java', 'java-p4', 'port-python', 'port-numba', 'tensor-numpy', 'tensor-numba', 'tensor-numba-p4',
@@ -49,9 +49,7 @@ INK, GRID = '#000000', '#e7e7e7'    # text, frames and dividers in black; light 
 
 
 def groupOf(szversion):
-    if szversion.endswith('-p4'):
-        return 'p4'
-    return '2p' if szversion.startswith('2p-') else 'single'
+    return 'p4' if szversion.endswith('-p4') else 'single'
 
 
 def readTime(szvariant, szversion, szstep):
@@ -145,9 +143,9 @@ def describeInput():
             break
     marks = list(dict.fromkeys(row[1] for row in table))
     cells = list(dict.fromkeys(row[0] for row in table))
-    lines = ['Input: mark%s %s, cell%s %s · %d chromosomes (%s), %.2fM bins' % (
+    lines = ['Input: mark%s %s, cell%s %s · %d chromosome%s (%s), %.2fM bins' % (
         's' if len(marks) > 1 else '', ', '.join(marks), 's' if len(cells) > 1 else '', ', '.join(cells),
-        len(chromosomes), chromosomeList(chromosomes), nbins / 1e6)]
+        len(chromosomes), 's' if len(chromosomes) != 1 else '', chromosomeList(chromosomes), nbins / 1e6)]
     for szsource, regions in sources.items():
         lines.append('%s taken from %s' % (chromosomeList(regions), szsource))
     if not sources:
