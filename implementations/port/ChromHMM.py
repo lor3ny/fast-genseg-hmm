@@ -8,12 +8,14 @@
 #
 # Run from the repository root:
 #   python3 implementations/port/ChromHMM.py BinarizeBam      chromsizes bamdir cellmarkfiletable outputdir
-#   python3 implementations/port/ChromHMM.py LearnModel       [-noimage] binarydir outputdir numstates
+#   python3 implementations/port/ChromHMM.py LearnModel       [-d convergedelta] [-noimage] binarydir outputdir numstates
 #   python3 implementations/port/ChromHMM.py MakeSegmentation modelfile binarydir outputdir
 #
 # Option --numba-jit=yes|no (default yes, anywhere on the command line): forwardBackward, the loop
 # over every bin, is compiled with numba, or runs as plain Python (same results, much slower).
 # Option -noimage (LearnModel, as Java's -noimage): the emission and transition images are not written.
+# Option -d convergedelta (LearnModel, as Java's -d): training stops once the log-likelihood gains less than this
+# (default 0.001); a negative value turns the test off, so training runs all 200 iterations.
 #
 # Small sums are written as plain loops in the same order as the Java code, so the results
 # match ChromHMM's up to the last digits.
@@ -540,7 +542,8 @@ class ChromHMM:
             self.printParametersToFile(niteration)
 
             dtimechange = time.time() - ltimeitr
-            bconverged = niteration >= self.nmaxiterations or ddiff < self.dconvergediff
+            # dconvergediff is only enforced if >= 0 (ChromHMM.java:8973)
+            bconverged = niteration >= self.nmaxiterations or (ddiff < self.dconvergediff and self.dconvergediff >= 0)
             if niteration == 1:
                 print('%10s %25s %10s %20s' % ('Iteration', 'Estimated Log Likelihood', 'Change', 'Total Time (secs)'))
                 print('%10s %25s %10s %20s' % (niteration, '%.3f' % self.dloglike, '-', '%.1f' % dtimechange))
@@ -777,12 +780,19 @@ if __name__ == '__main__':
         makeBinaryDataFromBed(args[1], args[2], args[3], args[4])
 
     elif szcommand == 'LearnModel':
-        # Step 3: LearnModel [-noimage] binarydir outputdir numstates   (= Java -init random -nobed, seed 999)
-        bprintimage = (args[1] != '-noimage')
-        if not bprintimage:
+        # Step 3: LearnModel [-d convergedelta] [-noimage] binarydir outputdir numstates
+        #         (= Java -init random -nobed, seed 999)
+        bprintimage = True
+        dconvergediff = 0.001
+        while args[1] in ('-d', '-noimage'):
+            if args[1] == '-d':
+                dconvergediff = float(args.pop(2))
+            else:
+                bprintimage = False
             del args[1]
         os.makedirs(args[2], exist_ok=True)
         theHMM = ChromHMM(args[1], args[2], numstates=int(args[3]), nseed=999, bprintimage=bprintimage)
+        theHMM.dconvergediff = dconvergediff
         theHMM.buildModel()
 
     elif szcommand == 'MakeSegmentation':

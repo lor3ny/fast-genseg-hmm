@@ -1,0 +1,3208 @@
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Opus 5.5 · Claude Team
+ ▝▝   ▝▝   ~/dev/fast-genseg-hmm
+
+
+● 2p-tensor-java is ready, and both run_pipeline.sh and plot_pipeline.py include
+  it. You can launch the tests whenever you want; your out/ folder is
+  untouched.
+
+  How it works
+  - The new version is a separate folder, implementations/2p-tensor-java/. It
+    holds only a new kernel (TensorForwardBackward.java) and a build.sh. The
+    build compiles tensor-java's ChromHMM.java unchanged with the new kernel,
+    and it uses the same -tensor option.
+  - Each E-step runs in two phases on two threads:
+    a. Forward and backward at the same time: the main thread computes alpha at
+       the run boundaries while the second thread computes beta at the run
+       boundaries. Beta there doesn't depend on alpha: it is the run's last
+       Brick power times the beta after the run.
+    b. The runs split in two: once both chains are done every run is
+       independent, so each thread takes about half of the bins. Each thread
+       keeps its own posterior and transition sums, and the two are added
+       together at the end.
+  - The values at the run boundaries are computed exactly as in tensor-java.
+    Only the order of the final sums changes.
+
+  Pipeline and plot
+  - run_pipeline.sh builds the new jar in step 0 and has a new section,
+    2p-tensor-java, at the end, with and without images. Training and
+    segmentation run on CPUs 2 and 3; binarization stays on CPU 2.
+  - plot_pipeline.py has a new middle row, "2 threads, forward and backward in
+    parallel". It shows 2p-tensor-java next to tensor-java and the original
+    Java, with speedups over the original Java. I tested the plot on a copy of
+    out/: the row appears correctly between the 1-thread and 4-thread rows.
+  - The README has the new folder and version.
+
+  Checks from my one run (no images, existing binary files):
+
+  ┌──────────────┬────────────────┬─────────────┐
+  │              │ 2p-tensor-java │ tensor-java │
+  ├──────────────┼────────────────┼─────────────┤
+  │ Training     │ 9.8 s          │ 19.3 s      │
+  ├──────────────┼────────────────┼─────────────┤
+  │ Segmentation │ 0.6 s          │ 0.95 s      │
+  └──────────────┴────────────────┴─────────────┘
+
+  - The segmentation is identical to the original Java's.
+  - The model is within 3.7e-10 of tensor-java's, a rounding difference from the
+    reordered sums. Against Java it differs by 2.7e-7, the same as tensor-java
+    and tensor-numba.
+  - The jar also works with -p 4 (5.8 s against tensor-java-p4's 6.7 s). That
+    combination isn't in the pipeline, because it puts 8 threads on 4 cores. I
+    can add a section for it if you want.
+
+  Nothing is committed.
+
+✻ Cooked for 5m 14s · done Thursday 11:39 AM
+
+※ recap: You're speeding up ChromHMM with the tensor formulation, and the new 2p-tensor-java version (forward and backward on two threads) is now built and added to run_pipeline.sh and the plotter. Next, run run_pipeline.sh and then plot_pipeline.py.
+  ⎿  Read ../../.claude/projects/-home-lor3ny-dev-fast-genseg-hmm/memory/tensor-
+     chromhmm.md (34 lines)
+  ⎿  Read README.md (53 lines)
+  ⎿  Referenced file implementations/2p-tensor-java/edu/mit/compbio/ChromHMM/Ten
+     sorForwardBackward.java
+  ⎿  Referenced file run_pipeline.sh
+  ⎿  Read implementations/2p-tensor-java/build.sh (19 lines)
+  ⎿  Referenced file ../../.claude/projects/-home-lor3ny-dev-fast-genseg-hmm/424
+     726fc-625f-4462-a76b-f35342e9e044/tool-results/bxhr41193.txt
+  ⎿  Referenced file ../../.claude/projects/-home-lor3ny-dev-fast-genseg-hmm/424
+     726fc-625f-4462-a76b-f35342e9e044/tool-results/beu7g1zww.txt
+  ⎿  Referenced file ../../.claude/projects/-home-lor3ny-dev-fast-genseg-hmm/424
+     726fc-625f-4462-a76b-f35342e9e044/tool-results/bccx01leo.txt
+  ⎿  Referenced file ../../.claude/projects/-home-lor3ny-dev-fast-genseg-hmm/424
+     726fc-625f-4462-a76b-f35342e9e044/tool-results/mcp-claude_ai_Claude_Docs-gu
+     ide-1796053633458-8bqrd9.txt
+
+● Compacted while idle, before the prompt cache expired · turn off with 
+  "idleCompaction": false in settings.json
+
+❯ /export                                                                       
+  ⎿  Conversation copied to clipboard
+
+● Automatic replies were not resumed for 
+  https://claude.ai/artifact/Fcu3QDcT8jABxo6AzwPv5Z, 
+  https://claude.ai/artifact/CvGYbvbaPJHZW3sWPjD19J — switching 
+  conversations inside a session doesn't bring comment monitors back. 
+  Publish the Artifact again, or ask Claude to watch it, to turn its 
+  replies back on.
+
+❯ /resume 
+  ⎿  Resume cancelled
+
+❯ I want to do a full genome execution, download all the missing chromosomes    
+  for the hg18 alignement (included the ChrX).                                  
+  ⎿  1 skill available
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● The BAM headers show the source alignment is hg19, not hg18, so I'm pulling
+  the missing chromosomes from that same file to keep everything on one
+  alignment. · summary
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm/input/bam && for c in 1 2 3 4 5 6 7 8
+      9 10 11 12 13 14 15 16 17 18 20 X; do samtools view -b -o
+      H1hesc_H3K4me3_chr$c.bam htt…)
+  ⎿  total 265360
+     drwxr-xr-x. 1 lor3ny lor3ny     1232 Dec  4 12:29 .
+     drwxr-xr-x. 1 lor3ny lor3ny       64 Dec  1 12:11 ..
+     … +26 lines (ctrl+o to expand)
+  ⎿  (file diff unavailable for this command; 20 files changed)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm/input/bam; ls *.bai 2>/dev/null;
+      samtools quickcheck -v *.bam && echo all-ok; for f in
+      H1hesc_H3K4me3_chr1.bam H1hesc_H3K4me…)
+  ⎿  all-ok
+      627549 chr1
+      161627 chrX
+     24
+  ⎿  Updated input/cellmarkfiletable.txt +20
+       1 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr1.bam                        
+       2 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr2.bam                        
+       3 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr3.bam                        
+       4 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr4.bam                        
+       5 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr5.bam                        
+       6 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr6.bam                        
+       7 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr7.bam                        
+       8 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr8.bam                        
+       9 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr9.bam                        
+      10 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr10.bam                       
+      11 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr11.bam                       
+      12 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr12.bam                       
+      13 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr13.bam                       
+      14 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr14.bam                       
+      15 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr15.bam                       
+      16 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr16.bam                       
+      17 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr17.bam                       
+      18 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr18.bam                       
+      19  H1-hESC H3K4me3 H1hesc_H3K4me3_chr19.bam
+      20 +H1-hESC H3K4me3 H1hesc_H3K4me3_chr20.bam                       
+      21  H1-hESC H3K4me3 H1hesc_H3K4me3_chr21.bam
+      22  H1-hESC H3K4me3 H1hesc_H3K4me3_chr22.bam
+      23 +H1-hESC H3K4me3 H1hesc_H3K4me3_chrX.bam                        
+      24  H1-hESC H3K4me3 H1hesc_H3K4me3_chrY.bam
+
+● Now let me check that the plotter's input lines and the README still fit 24
+  chromosomes.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● With 24 chromosomes the plot's two input lines would list every name, sorted
+  as strings (chr1, chr10, chr11…). I'll make them list in natural order and
+  compress ranges ("chr1–22, chrX, chrY").
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='plot_pipeline.py'; s=open(p).read()…)
+  ⎿  chr1-22, chrX, chrY
+     chr19, chr21, chr22, chrY
+     chr1, chr2, chrX
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated plot_pipeline.py +21 -2
+       90      return values
+       91 
+       92 
+       93 +def chromosomeList(names):                                    
+       94 +    # chromosomes in natural order, consecutive numbers as a r
+          +ange: chr1-22, chrX, chrY                                     
+       95 +    def key(sz):                                              
+       96 +        szname = sz[3:] if sz.startswith('chr') else sz       
+       97 +        return (0, int(szname), '') if szname.isdigit() else (
+          +1, 0, szname)                                                 
+       98 +    names = sorted(set(names), key=key)                       
+       99 +    parts, nstart = [], 0                                     
+      100 +    while nstart < len(names):                                
+      101 +        nend = nstart                                         
+      102 +        while (nend + 1 < len(names) and key(names[nend])[0] =
+          += 0 and key(names[nend + 1])[0] == 0                          
+      103 +               and key(names[nend + 1])[1] == key(names[nend])
+          +[1] + 1):                                                     
+      104 +            nend += 1                                         
+      105 +        parts.append(names[nstart] if nend - nstart < 2 else '
+          +%s-%d' % (names[nstart], key(names[nend])[1]))                
+      106 +        if nend - nstart == 1:                                
+      107 +            parts.append(names[nend])                         
+      108 +        nstart = nend + 1                                     
+      109 +    return ', '.join(parts)                                   
+      110 +                                                              
+      111 +                                                              
+      112  def describeInput():
+      113      # two lines on the input: mark and cell names, chromosomes
+            and bins; which alignment each chromosome comes from
+      114      with open(os.path.join(INPUT, 'cellmarkfiletable.txt')) as
+            f:
+     ...
+      143      cells = list(dict.fromkeys(row[0] for row in table))
+      144      lines = ['Input: mark%s %s, cell%s %s · %d chromosomes (%s
+           ), %.2fM bins' % (
+      145          's' if len(marks) > 1 else '', ', '.join(marks), 's' i
+           f len(cells) > 1 else '', ', '.join(cells),
+      127 -        len(chromosomes), ', '.join(chromosomes), nbins / 1e6)
+          -]                                                             
+      146 +        len(chromosomes), chromosomeList(chromosomes), nbins /
+          + 1e6)]                                                        
+      147      for szsource, regions in sources.items():
+      129 -        lines.append('%s taken from %s' % (', '.join(sorted(se
+          -t(regions))), szsource))                                      
+      148 +        lines.append('%s taken from %s' % (chromosomeList(regi
+          +ons), szsource))                                              
+      149      if not sources:
+      150          lines.append('BAM files: ' + ', '.join(row[2] for row
+           in table))
+      151      return lines
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='README.md'; s=open(p).read()…)
+  ⎿  15441361
+
+     ENCODE H3K4me3 ChIP-seq of H1-hESC (Broad Histone, replicate 1), one B
+     … +25 lines (ctrl+o to expand)
+  ⎿  Updated README.md +3 -3
+      48 
+      49  ## Input
+      50 
+      51 -ENCODE H3K4me3 ChIP-seq of H1-hESC (Broad Histone, replicate 1)
+         -, one BAM per chromosome: chr19, chr21, chr22,                 
+      52 -chrY (1.07 M bins of 200 bp). The reads are aligned to hg19 but
+         - binned with hg38 chromosome sizes, so segmentation            
+      53 -coordinates are hg19 positions.                                
+      51 +ENCODE H3K4me3 ChIP-seq of H1-hESC (Broad Histone, replicate 1)
+         +, one BAM per chromosome, cut from the same hg19               
+      52 +alignment: the whole genome, chr1-22, chrX, chrY (about 15.4 M 
+         +bins of 200 bp). The reads are aligned to hg19 but             
+      53 +binned with hg38 chromosome sizes, so segmentation coordinates 
+         +are hg19 positions.                                            
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All 24 chromosomes are now in input/ and you can run the full-genome pipeline.
+
+  About "hg18": the files we use are aligned to hg19, not hg18. The BAM headers
+  point to the hg19 ENCODE file,
+  wgEncodeBroadHistoneH1hescH3k4me3StdAlnRep1.bam. I took the missing
+  chromosomes from that same file so the whole genome comes from one alignment.
+  If you really want hg18, tell me and I'll look for the hg18 version of that
+  dataset.
+
+  What changed
+  - input/bam/ has 20 new BAMs: chr1–18, chr20 and chrX, about 265 MB in total.
+    I cut them with the same samtools view ... chrN command as the existing
+    four, so every header records where its chromosome came from. They all pass
+    samtools quickcheck; for example, chr1 has 627,549 reads and chrX has
+    161,627.
+  - input/cellmarkfiletable.txt now lists all 24 chromosomes in order: chr1–22,
+    chrX, chrY.
+  - plot_pipeline.py: the input lines under the plot now list chromosomes in
+    natural order and shorten consecutive ones to ranges, e.g. "24 chromosomes
+    (chr1-22, chrX, chrY)". Without this, the two lines would have listed all 24
+    names in string order (chr1, chr10, chr11…).
+  - README.md: the Input section now describes the whole genome.
+
+  Before you launch
+  - Expect a much longer run. The input grows from 1.07 M bins to about 15.4 M,
+    roughly 14 times more. The original Java will probably take about 10–12
+    minutes per variant instead of about 46 s, so the full pipeline will likely
+    take an hour or two. port-python is still off by default; on the whole
+    genome it would take about 40 h.
+  - The coordinate problem now affects every chromosome. The reads are aligned
+    to hg19, but run_pipeline.sh bins them with input/hg38.txt, so segmentation
+    coordinates are hg19 positions. Several hg19 chromosomes are longer than in
+    hg38, so some reads fall past the hg38 ends. ChromHMM ships an hg19
+    chromosome-sizes file, and switching to it would fix this. I can make that
+    change if you want.
+
+  Nothing is committed. The new BAMs and the other changes are in the working
+  tree only.
+
+✻ Cogitated for 10m 43s · done 12:29 PM
+
+❯ Explain better this: The coordinate problem now affects every chromosome. The 
+  reads are aligned to hg19, but run_pipeline.sh bins them with                 
+  input/hg38.txt, so segmentation coordinates are hg19 positions. Several hg19  
+  chromosomes are longer than in hg38, so some reads fall past the hg38 ends.   
+  ChromHMM ships an hg19 chromosome-sizes file, and switching to it would fix   
+  this. I can make that change if you want.                                     
+  Ran 3 shell commands (ctrl+o to expand)
+
+● The problem is that the pipeline mixes two versions of the human reference
+  genome.
+
+  Two versions of the genome
+  hg19 (2009) and hg38 (2013) are two versions of the human genome. Between
+  them, sequences were added, removed and moved, so the same base has a
+  different coordinate in each. Every chromosome also has a different length.
+  For example, chr9 is 141.2 Mb in hg19 and 138.4 Mb in hg38; chr18 is 78.1 Mb
+  in hg19 and 80.4 Mb in hg38.
+
+  What the pipeline does
+  1. Each read in our BAMs has a position measured on hg19: the reads were
+     aligned in 2010, against hg19.
+  2. BinarizeBam is given input/hg38.txt. From each chromosome's length in that
+     file, it builds a grid of 200 bp bins and puts each read in bin position / 
+     200.
+  3. So the grid has hg38 lengths, but the positions placed in it are hg19
+     positions.
+
+  What goes wrong
+  - Reads are lost where hg19 is longer. That is 16 of the 24 chromosomes. A
+    read near the end of an hg19 chromosome has a position past the end of the
+    hg38 grid, and ChromHMM silently discards it (if (nbin < 
+    grid[nchrom].length) in Preprocessing.java). I counted on the full genome:
+    53,821 of 6.59 M reads (0.82%) are dropped. Most are on chr9 (11.5 k), chr8
+    (7.1 k) and chr19 (5.8 k).
+  - Empty bins are added where hg19 is shorter. These are chr3, 5, 7, 11, 17,
+    18, 20 and X. The grid continues past the real end of the chromosome with
+    bins that can never hold a read: up to 2.3 Mb, about 11,000 bins on chr18.
+    This does little harm, but it adds bins that aren't real data.
+  - The output is labelled with the wrong genome. The BED coordinates are
+    actually hg19 positions, because they come from the reads, but the run calls
+    them hg38. LearnModel ... 8 hg38 also uses that name to run ChromHMM's
+    enrichment against hg38 annotations: genes, promoters, CpG islands. Those
+    overlaps compare hg19 positions with hg38 annotations, so they don't mean
+    anything.
+
+  For timing benchmarks this barely matters: the data size and the work done per
+  bin are realistic. It matters if anyone reads the segmentation or the
+  enrichment as biology.
+
+  The fix
+  ChromHMM ships chromhmm/CHROMSIZES/hg19.txt, which has the right lengths. The
+  change is to use hg19 consistently:
+  - give BinarizeBam the hg19 sizes instead of input/hg38.txt;
+  - pass hg19 instead of hg38 to LearnModel.
+
+  After that, no reads are dropped, no bins are fake, and the coordinates and
+  annotations match. It's a small edit in run_pipeline.sh for every version,
+  plus replacing input/hg38.txt with the hg19 file. Should I make it?
+
+✻ Churned for 30s · done 12:32 PM
+
+❯ Use hg19 consistently                                                         
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; cp chromhmm/CHROMSIZES/hg19.txt
+      input/hg19.txt && git rm -q input/hg38.txt
+      sed -i -e 's#input/hg38\.txt#input/hg19.txt#g' -…)
+  ⎿  31
+     syntax-ok
+     15478399
+     6590024 0
+  ⎿  Created input/hg19.txt +93
+       1 +chr1    249250621                                              
+       2 +chr2    243199373                                              
+       3 +chr3    198022430                                              
+       4 +chr4    191154276                                              
+       5 +chr5    180915260                                              
+       6 +chr6    171115067                                              
+       7 +chr7    159138663                                              
+       8 +chrX    155270560                                              
+       9 +chr8    146364022                                              
+      10 +chr9    141213431                                              
+      11 +chr10   135534747                                              
+      12 +chr11   135006516                                              
+      13 +chr12   133851895                                              
+      14 +chr13   115169878                                              
+      15 +chr14   107349540                                              
+      16 +chr15   102531392                                              
+      17 +chr16   90354753                                               
+      18 +chr17   81195210                                               
+      19 +chr18   78077248                                               
+      20 +chr20   63025520                                               
+      21 +chrY    59373566                                               
+      22 +chr19   59128983                                               
+      23 +chr22   51304566                                               
+      24 +chr21   48129895                                               
+      25 +chr6_ssto_hap7  4928567                                        
+      26 +chr6_mcf_hap5   4833398                                        
+      27 +chr6_cox_hap2   4795371                                        
+      28 +chr6_mann_hap4  4683263                                        
+      29 +chr6_apd_hap1   4622290                                        
+      30 +chr6_qbl_hap6   4611984                                        
+      31 +chr6_dbb_hap3   4610396                                        
+      32 +chr17_ctg5_hap1 1680828                                        
+      33 +chr4_ctg9_hap1  590426                                         
+      34 +chr1_gl000192_random    547496                                 
+      35 +chrUn_gl000225  211173                                         
+      36 +chr4_gl000194_random    191469                                 
+      37 +chr4_gl000193_random    189789                                 
+      38 +chr9_gl000200_random    187035                                 
+      39 +chrUn_gl000222  186861                                         
+      40 +chrUn_gl000212  186858                                         
+     … +53 lines (ctrl+o to expand)
+  ⎿  Updated run_pipeline.sh +33 -33
+      13  # never sees the files of an earlier run).
+      14  #
+      15  # Input (the same for every version), in input/:
+      16 -#   bam/                   the four H3K4me3 BAM files of H1-hES
+         -C, one per chromosome                                          
+      16 +#   bam/                   the H3K4me3 BAM files of H1-hESC, on
+         +e per chromosome (chr1-22, chrX, chrY)                         
+      17  #   cellmarkfiletable.txt  which BAM file holds which mark of w
+          hich cell (all one track: H1-hESC, H3K4me3)
+      18 -#   hg38.txt               the chromosome sizes                
+      18 +#   hg19.txt               the hg19 chromosome sizes (the BAM f
+         +iles are aligned to hg19), from chromhmm/CHROMSIZES            
+      19  #
+      20  # Every version uses the same settings: 200 bp bins, 8 states, 
+          random initialization (seed 999), no BED and no
+      21  # browser at the end of training. Without -p, training is Chrom
+          HMM's default incremental EM on one thread; with
+      22 -# -p 4 it is standard Baum-Welch with one chromosome per thread
+         - (4 chromosomes here), a slightly different model.             
+      22 +# -p 4 it is standard Baum-Welch with one chromosome per thread
+         + (24 chromosomes here), a slightly different model.            
+      23  # 2p-tensor-java trains and segments on 2 threads (forward and 
+          backward pass at the same time) without -p.
+      24  # Each step runs on its own fast core (taskset: CPU 2, CPUs 2-3
+           for 2p-tensor-java, and CPUs 0-3 for -p 4; the four
+      25  # Zen 5 cores of this machine): on another machine, change or r
+          emove the taskset prefixes. For steady times, switch
+     ...
+      47  #   with the images
+      48  /usr/bin/time -f %e -o out/with-images/java/time_binarize.txt t
+          askset -c 2 \
+      49      java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
+      50 -    input/hg38.txt input/bam input/cellmarkfiletable.txt out/wi
+         -th-images/java/binary > out/with-images/java/binarize.log 2>&1 
+      50 +    input/hg19.txt input/bam input/cellmarkfiletable.txt out/wi
+         +th-images/java/binary > out/with-images/java/binarize.log 2>&1 
+      51  /usr/bin/time -f %e -o out/with-images/java/time_learnmodel.txt
+           taskset -c 2 \
+      52      java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -init
+          random -nobed -noautoopen \
+      53 -    out/with-images/java/binary out/with-images/java/model 8 hg
+         -38 > out/with-images/java/learnmodel.log 2>&1                  
+      53 +    out/with-images/java/binary out/with-images/java/model 8 hg
+         +19 > out/with-images/java/learnmodel.log 2>&1                  
+      54  /usr/bin/time -f %e -o out/with-images/java/time_segmentation.t
+          xt taskset -c 2 \
+      55      java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation
+          \
+      56      out/with-images/java/model/model_8_999.txt out/with-images/
+          java/binary out/with-images/java/segmentation > out/with-images
+          /java/segmentation.log 2>&1
+      57  #   without the images (-noimage)
+      58  /usr/bin/time -f %e -o out/no-images/java/time_binarize.txt tas
+          kset -c 2 \
+      59      java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
+      60 -    input/hg38.txt input/bam input/cellmarkfiletable.txt out/no
+         --images/java/binary > out/no-images/java/binarize.log 2>&1     
+      60 +    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no
+         +-images/java/binary > out/no-images/java/binarize.log 2>&1     
+      61  /usr/bin/time -f %e -o out/no-images/java/time_learnmodel.txt t
+          askset -c 2 \
+      62      java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -noima
+          ge -init random -nobed -noautoopen \
+      63 -    out/no-images/java/binary out/no-images/java/model 8 hg38 >
+         - out/no-images/java/learnmodel.log 2>&1                        
+      63 +    out/no-images/java/binary out/no-images/java/model 8 hg19 >
+         + out/no-images/java/learnmodel.log 2>&1                        
+      64  /usr/bin/time -f %e -o out/no-images/java/time_segmentation.txt
+           taskset -c 2 \
+      65      java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation
+          \
+      66      out/no-images/java/model/model_8_999.txt out/no-images/java
+          /binary out/no-images/java/segmentation > out/no-images/java/se
+          gmentation.log 2>&1
+     … +176 lines (ctrl+o to expand)
+  ⎿  Updated benchmarks/bench_learnmodel.py +1 -1
+      122      if bmulticore:
+      123          command += ['-p', str(nthreads)]
+      124      if program.startswith('java'):
+      125 -        command += ['-init', 'random', '-nobed', '-noautoopen'
+          -, szbinarydir, szoutdir, str(numstates), 'hg38']              
+      125 +        command += ['-init', 'random', '-nobed', '-noautoopen'
+          +, szbinarydir, szoutdir, str(numstates), 'hg19']              
+      126      else:
+      127          command += [szbinarydir, szoutdir, str(numstates)]
+      128      if CPUS:
+  ⎿  Updated README.md +3 -3
+      14    tensor/                  tensor version in Python: NumPy, or
+          compiled with numba (--numba-jit); tests
+      15    tensor-java/             tensor version inside the Java Chrom
+          HMM (option -tensor); build.sh
+      16    2p-tensor-java/          tensor-java's kernel with forward an
+          d backward on two threads (option -tensor); build.sh
+      17 -input/                     the input of every version: bam/, ce
+         -llmarkfiletable.txt, hg38.txt                                  
+      17 +input/                     the input of every version: bam/, ce
+         +llmarkfiletable.txt, hg19.txt                                  
+      18  run_pipeline.sh            runs the pipeline with every version
+          , one section each, with and without images
+      19  plot_pipeline.py           end-to-end plot of the last run, 1,
+          2 or 4 threads x with or without images: out/end_to_end.png
+      20  out/with-images/<version>/ results with ChromHMM's per-iteratio
+          n images: binary/, model/, segmentation/, logs, times
+     ...
+      49  ## Input
+      50 
+      51  ENCODE H3K4me3 ChIP-seq of H1-hESC (Broad Histone, replicate 1)
+          , one BAM per chromosome, cut from the same hg19
+      52 -alignment: the whole genome, chr1-22, chrX, chrY (about 15.4 M 
+         -bins of 200 bp). The reads are aligned to hg19 but             
+      53 -binned with hg38 chromosome sizes, so segmentation coordinates 
+         -are hg19 positions.                                            
+      52 +alignment: the whole genome, chr1-22, chrX, chrY (about 15.5 M 
+         +bins of 200 bp). Everything uses hg19, the assembly            
+      53 +the reads are aligned to: the chromosome sizes (input/hg19.txt,
+         + from chromhmm/CHROMSIZES) and ChromHMM's annotations.         
+  ⎿  … +1 file changed
+     input/hg38.txt
+
+● Quick check that ChromHMM binarizes with the new sizes file:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The whole pipeline now uses hg19, and no reads are dropped any more.
+
+  What changed
+  - input/hg19.txt replaces input/hg38.txt. It is a copy of ChromHMM's own
+    chromhmm/CHROMSIZES/hg19.txt, and the lengths match the ones in the BAM
+    headers exactly. hg38.txt is staged for deletion, so git restore --staged 
+    --worktree input/hg38.txt brings it back if you ever need it.
+  - run_pipeline.sh:
+    - every BinarizeBam call, in all 10 versions with and without images, now
+      reads input/hg19.txt;
+    - every Java LearnModel now gets hg19, so ChromHMM's enrichment uses the
+      hg19 annotations (genes, CpG islands and so on);
+    - I updated the header comments to match: the sizes file, all 24
+      chromosomes, and 24 chromosomes shared between the 4 threads for -p 4.
+  - benchmarks/bench_learnmodel.py also passes hg19.
+  - README.md: the Input section now says everything is on hg19.
+
+  Checks
+  - I counted every read in the 24 BAMs, 6,590,024 in total. None falls past the
+    end of its chromosome; with the hg38 sizes, 53,821 did.
+  - I binarized chr21 with the original ChromHMM and the new file. It produces
+    240,649 bins, which matches the hg19 length of chr21.
+  - bash -n run_pipeline.sh passes.
+  - The full genome is now 15.48 M bins.
+
+  Results from the earlier runs used the hg38 grid and only 4 chromosomes, so
+  they can't be compared directly with the new ones. Your next ./run_pipeline.sh
+  deletes out/ at the start anyway.
+
+  Nothing is committed.
+
+✻ Baked for 39s · done 12:34 PM
+
+※ recap: You're preparing a full-genome benchmark of the ChromHMM versions: all 24 hg19 chromosomes are downloaded and the pipeline now uses hg19 throughout. Next, launch ./run_pipeline.sh yourself; nothing is committed yet. (turn off recaps in /config)
+
+❯ I want to execute only the single thread tests, commen on run_pipeline the    
+  multithread but maintain the 2p version.                                      
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      import re…)
+  ⎿  ok
+     echo "--- java"
+     echo "--- port-numba"
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated run_pipeline.sh +63 -60
+      67 
+      68 
+      69  # java-p4: the original Java ChromHMM, training on 4 threads (-
+          p 4).
+      70 -echo "--- java-p4"                                             
+      71 -mkdir -p out/with-images/java-p4 out/no-images/java-p4         
+      70 +# Multithreaded (-p 4): commented out, only the single-thread v
+         +ersions and 2p-tensor-java run.                                
+      71 +# echo "--- java-p4"                                           
+      72 +# mkdir -p out/with-images/java-p4 out/no-images/java-p4       
+      73  #   with the images
+      73 -/usr/bin/time -f %e -o out/with-images/java-p4/time_binarize.tx
+         -t taskset -c 2 \                                               
+      74 -    java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \    
+      75 -    input/hg19.txt input/bam input/cellmarkfiletable.txt out/wi
+         -th-images/java-p4/binary > out/with-images/java-p4/binarize.log
+         - 2>&1                                                          
+      76 -/usr/bin/time -f %e -o out/with-images/java-p4/time_learnmodel.
+         -txt taskset -c 0-3 \                                           
+      77 -    java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -p 4 -
+         -init random -nobed -noautoopen \                               
+      78 -    out/with-images/java-p4/binary out/with-images/java-p4/mode
+         -l 8 hg19 > out/with-images/java-p4/learnmodel.log 2>&1         
+      79 -/usr/bin/time -f %e -o out/with-images/java-p4/time_segmentatio
+         -n.txt taskset -c 2 \                                           
+      80 -    java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation 
+         -\                                                              
+      81 -    out/with-images/java-p4/model/model_8_999.txt out/with-imag
+         -es/java-p4/binary out/with-images/java-p4/segmentation > out/wi
+         -th-images/java-p4/segmentation.log 2>&1                        
+      74 +# /usr/bin/time -f %e -o out/with-images/java-p4/time_binarize.
+         +txt taskset -c 2 \                                             
+      75 +#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \  
+      76 +#     input/hg19.txt input/bam input/cellmarkfiletable.txt out/
+         +with-images/java-p4/binary > out/with-images/java-p4/binarize.l
+         +og 2>&1                                                        
+      77 +# /usr/bin/time -f %e -o out/with-images/java-p4/time_learnmode
+         +l.txt taskset -c 0-3 \                                         
+      78 +#     java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -p 4
+         + -init random -nobed -noautoopen \                             
+      79 +#     out/with-images/java-p4/binary out/with-images/java-p4/mo
+         +del 8 hg19 > out/with-images/java-p4/learnmodel.log 2>&1       
+      80 +# /usr/bin/time -f %e -o out/with-images/java-p4/time_segmentat
+         +ion.txt taskset -c 2 \                                         
+      81 +#     java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentatio
+         +n \                                                            
+      82 +#     out/with-images/java-p4/model/model_8_999.txt out/with-im
+         +ages/java-p4/binary out/with-images/java-p4/segmentation > out/
+         +with-images/java-p4/segmentation.log 2>&1                      
+      83  #   without the images (-noimage)
+      83 -/usr/bin/time -f %e -o out/no-images/java-p4/time_binarize.txt 
+         -taskset -c 2 \                                                 
+      84 -    java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \    
+      85 -    input/hg19.txt input/bam input/cellmarkfiletable.txt out/no
+         --images/java-p4/binary > out/no-images/java-p4/binarize.log 2>&
+         -1                                                              
+      86 -/usr/bin/time -f %e -o out/no-images/java-p4/time_learnmodel.tx
+         -t taskset -c 0-3 \                                             
+      87 -    java -Xmx8000M -jar chromhmm/ChromHMM.jar LearnModel -noima
+         -ge -p 4 -init random -nobed -noautoopen \                      
+      88 -    out/no-images/java-p4/binary out/no-images/java-p4/model 8 
+         -hg19 > out/no-images/java-p4/learnmodel.log 2>&1               
+      89 -/usr/bin/time -f %e -o out/no-images/java-p4/time_segmentation.
+         -txt taskset -c 2 \                                             
+      90 -    java -Xmx8000M -jar chromhmm/ChromHMM.jar MakeSegmentation 
+         -\                                                              
+      91 -    out/no-images/java-p4/model/model_8_999.txt out/no-images/j
+         -ava-p4/binary out/no-images/java-p4/segmentation > out/no-image
+         -s/java-p4/segmentation.log 2>&1                                
+      84 +# /usr/bin/time -f %e -o out/no-images/java-p4/time_binarize.tx
+         +t taskset -c 2 \                                               
+      85 +#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \  
+      86 +#     input/hg19.txt input/bam input/cellmarkfiletable.txt out/
+         +no-images/java-p4/binary > out/no-images/java-p4/binarize.log 2
+         +>&1                                                            
+     … +107 lines (ctrl+o to expand)
+
+❯ ile                                                                           
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The three -p 4 sections in run_pipeline.sh are commented out: java-p4,
+  tensor-numba-p4 and tensor-java-p4. Each now has a note saying why it is off.
+
+  The pipeline now runs these versions:
+  - java
+  - port-numba
+  - tensor-numpy
+  - tensor-numba
+  - tensor-java
+  - 2p-tensor-java
+
+  port-python stays off, as before. bash -n passes, and no line still calls -p 
+  4. To turn the multithreaded versions back on, remove the leading #  from the
+  lines in those three sections.
+
+  plot_pipeline.py needs no change: it draws a row only when that row has
+  results, so the plot will have just the 1-thread and 2-thread rows.
+
+  Your message "ile" came through cut off. If you meant something by it, please
+  send it again.
+
+✻ Cogitated for 15s · done 12:38 PM
+
+❯ Which are the states that we are looking for? HOw many and which is the       
+  biological menaining?                                                         
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The short answer: there are 8 states because we chose 8: it is the 8 argument
+  to LearnModel in run_pipeline.sh. ChromHMM learns the states without labels,
+  so they have no predefined meaning. A meaning comes only afterwards, from how
+  each state uses the input marks. With our single mark, the model learns only
+  about 2 states that mean something biologically.
+
+  What a state is
+  - A state is a hidden label that ChromHMM assigns to every 200 bp bin.
+  - Each state is defined by two things:
+    - emissions: for each mark, the probability that the mark is present in a
+      bin of that state;
+    - transitions: how likely each state is to follow each other state, which
+      also sets how long its segments tend to be.
+  - The biological name is given by hand afterwards, by looking at the emissions
+    and at the overlap with genome annotations.
+  - In real studies the model uses 5–6 marks at once, and the combinations
+    separate distinct chromatin types. In the Roadmap Epigenomics core model,
+    for example:
+
+  ┌───────────────┬─────────────────────────┐
+  │ Marks present │ Name given to the state │
+  ├───────────────┼─────────────────────────┤
+  │ H3K4me3       │ active promoter / TSS   │
+  ├───────────────┼─────────────────────────┤
+  │ H3K4me1       │ enhancer                │
+  ├───────────────┼─────────────────────────┤
+  │ H3K36me3      │ transcribed gene body   │
+  ├───────────────┼─────────────────────────┤
+  │ H3K27me3      │ Polycomb-repressed      │
+  ├───────────────┼─────────────────────────┤
+  │ H3K9me3       │ heterochromatin         │
+  ├───────────────┼─────────────────────────┤
+  │ none          │ quiescent               │
+  └───────────────┴─────────────────────────┘
+
+  Our case: one mark, H3K4me3
+  - H3K4me3 marks the transcription start sites of active or poised genes, i.e.
+    promoters.
+  - With one binary mark, a bin can only "have the signal" or "not have it". 8
+    states is far more than the data can separate.
+  - These are the emissions learned by the original Java in your last run
+    (out/no-images/java/model/emissions_8_999.txt):
+
+  ┌─────────┬────────────┬──────────────────────────────────────────────────┐
+  │  State  │ P(H3K4me3) │                     Meaning                      │
+  ├─────────┼────────────┼──────────────────────────────────────────────────┤
+  │         │            │ promoter: H3K4me3 peaks around TSSs. Segments    │
+  │ 8       │ 0.81       │ are long (self-transition 0.86, about 7 bins,    │
+  │         │            │ 1.4 kb on average), which matches the width of   │
+  │         │            │ an H3K4me3 peak                                  │
+  ├─────────┼────────────┼──────────────────────────────────────────────────┤
+  │ 3       │ 0.009      │ promoter flank / weak signal: rare reads near    │
+  │         │            │ the peaks                                        │
+  ├─────────┼────────────┼──────────────────────────────────────────────────┤
+  │ 1, 2,   │            │ background: no H3K4me3, i.e. everything outside  │
+  │ 4, 5,   │ about 0    │ promoters                                        │
+  │ 6, 7    │            │                                                  │
+  └─────────┴────────────┴──────────────────────────────────────────────────┘
+
+  - The six background states have the same emission (about 0). The model tells
+    them apart only through their transitions, i.e. how long their segments are
+    and which states they lead to. This split is a by-product of random
+    initialization, not biology. With a different seed or different data, they
+    would rearrange.
+
+  What this means for the work
+  For benchmarking it doesn't matter: the cost of the forward-backward is the
+  same whatever the states mean, and every version learns the same model, so the
+  comparison stays fair.
+
+  For biologically meaningful states, you need more marks in
+  cellmarkfiletable.txt. The same ENCODE Broad Histone set has H1-hESC BAMs for
+  H3K4me1, H3K27ac, H3K36me3, H3K27me3 and H3K9me3, on the same hg19 alignment.
+  More marks would also change the benchmark: the number of distinct observation
+  combinations rises from 2 to up to 2⁶ = 64, so runs of identical bins get
+  shorter. That is a realistic stress test for the run-length tensor method. I
+  can download those marks if you want.
+
+✻ Crunched for 19s · done 12:40 PM
+
+● Automatic replies were not resumed for 
+  https://claude.ai/artifact/Fcu3QDcT8jABxo6AzwPv5Z, 
+  https://claude.ai/artifact/CvGYbvbaPJHZW3sWPjD19J — switching 
+  conversations inside a session doesn't bring comment monitors back. 
+  Publish the Artifact again, or ask Claude to watch it, to turn its 
+  replies back on.
+
+❯ The computer was on low energy and went down. Verify if the run has been      
+  completed.                                                                    
+  ⎿  1 skill available
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The run did not finish: the machine rebooted at 14:27 and the pipeline stopped
+  during tensor-numba. Let me check the completed steps are valid and where
+  exactly it stopped.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● The run did not complete. The laptop lost power at about 14:20, during
+  tensor-numba, and 2p-tensor-java and tensor-java never started. Some of the
+  times it did record also look unreliable.
+
+  Where it stopped
+
+  ┌─────────────────┬──────────────────┬────────────────┬──────────────────┐
+  │                 │ With images (s): │ Without images │                  │
+  │     Version     │    binarize,     │      (s):      │      Status      │
+  │                 │  train, segment  │   binarize,    │                  │
+  │                 │                  │ train, segment │                  │
+  ├─────────────────┼──────────────────┼────────────────┼──────────────────┤
+  │ java            │ 5.6, 572.0, 7.1  │ 5.6, 570.5,    │ complete         │
+  │                 │                  │ 6.9            │                  │
+  ├─────────────────┼──────────────────┼────────────────┼──────────────────┤
+  │                 │                  │                │ complete, but    │
+  │ port-numba      │ 17.8, 415.0, 8.8 │ 36.6, 689.2,   │ the times look   │
+  │                 │                  │ 9.4            │ wrong (see       │
+  │                 │                  │                │ below)           │
+  ├─────────────────┼──────────────────┼────────────────┼──────────────────┤
+  │ tensor-numpy    │ 40.4, 1393.9,    │ 40.3, 1348.6,  │ complete         │
+  │                 │ 9.4              │ 9.4            │                  │
+  ├─────────────────┼──────────────────┼────────────────┼──────────────────┤
+  │ tensor-numba    │ 40.3,            │ not started    │ interrupted      │
+  │                 │ interrupted, –   │                │                  │
+  ├─────────────────┼──────────────────┼────────────────┼──────────────────┤
+  │ tensor-java,    │ –                │ –              │ never started    │
+  │ 2p-tensor-java  │                  │                │                  │
+  └─────────────────┴──────────────────┴────────────────┴──────────────────┘
+
+  - The previous boot's system log ends abruptly at 14:19:58, with no clean
+    shutdown. That fits the battery running out; it is at 16% and charging now.
+  - tensor-numba's training was still writing its model at 14:21, about 12
+    minutes after it started.
+
+  The four runs that finished all reach the same log-likelihood (−474999.608 at
+  iteration 200), and each wrote its segmentation BED file.
+
+  Why I don't trust all the times
+  - port-numba is faster with images (415 s) than without (689 s). It should be
+    the other way round. Its binarization also takes twice as long without
+    images (36.6 s against 17.8 s), and binarization doesn't depend on images at
+    all. The no-images run started at 13:09, which suggests the CPU was being
+    slowed down to save energy from about then on.
+  - tensor-numba was still training after 12 minutes, while the original Java
+    takes about 9.5 minutes on the same input. That is far too slow for
+    tensor-numba, which is the same slowdown again. The kernel also logged
+    repeated "perf: interrupt took too long" warnings between 14:12 and 14:19.
+  - The two java runs (12:42–13:01) are consistent with each other and look
+    clean.
+
+  What I'd do: run the whole pipeline again with the laptop plugged in. The
+  power profile is already performance. ./run_pipeline.sh deletes out/ at the
+  start, so the partial results will go away on their own. Running only the
+  missing sections wouldn't be enough: the times measured while the CPU was
+  throttled can't be compared with new ones.
+
+  I didn't change anything; out/ is as the run left it.
+
+✻ Sautéed for 41s · done 2:37 PM
+
+※ recap: You're benchmarking ChromHMM versions on the whole hg19 genome, and the last pipeline run stopped when the laptop lost power, with several times skewed by throttling. Next, rerun `./run_pipeline.sh` with the laptop plugged in. (turn off recaps in /config)
+
+❯ Runs finished, check them and then produce the plot                           
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All 12 runs are complete and consistent. Now the model and segmentation
+  checks, and whether matplotlib is reachable from here:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The tensor models differ from Java's by 2.8e-5, which is 100 times more than
+  on 4 chromosomes. Let me see where that comes from before calling it rounding:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● That 2.8e-5 is the log-likelihood in the model's header line (value about
+  −475,000, so a relative difference of 5.9e-11), not a parameter. Here are the
+  probabilities alone:
+  Ran 1 shell command (ctrl+o to expand)
+
+● The models match to rounding. Now the plot:
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 plot_pipeline.py 2>&1 | tail
+      -30; ls -la out/*.png)
+  ⎿  1 thread, without images (-noimage)
+     version            binarize (s)  train (s)    segment (s)  total (s)
+      speedup   segmentation
+     … +29 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only, too large, or hidden by a Read 
+     rule)
+     out/end_to_end.png
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● All 12 runs finished cleanly and give the same results, and the plot is at
+  out/end_to_end.png.
+
+  Correctness
+  - Every version reaches the same log-likelihood after 200 iterations
+    (−474,999.608).
+  - Every segmentation is identical to the original Java's, byte for byte:
+    132,053 segments over the 24 chromosomes.
+  - port-numba's model matches Java's exactly. The four tensor versions match it
+    within 3.1e-11 on every probability, which is rounding.
+
+  Times (whole genome, 15.48 M bins, hg19)
+
+  ┌──────────────────────┬─────────────────┬───────────────┬───────────────┐
+  │       Version        │ Total without   │  Total with   │ Speedup over  │
+  │                      │     images      │    images     │     Java      │
+  ├──────────────────────┼─────────────────┼───────────────┼───────────────┤
+  │ tensor-numba         │ 104.0 s         │ 114.1 s       │ 4.8×          │
+  ├──────────────────────┼─────────────────┼───────────────┼───────────────┤
+  │ 2p-tensor-java       │ 132.1 s         │ 138.9 s       │ 3.8× / 4.0×   │
+  ├──────────────────────┼─────────────────┼───────────────┼───────────────┤
+  │ tensor-java          │ 251.9 s         │ 258.1 s       │ 2.0× / 2.1×   │
+  ├──────────────────────┼─────────────────┼───────────────┼───────────────┤
+  │ port-numba           │ 312.1 s         │ 331.7 s       │ 1.6× / 1.7×   │
+  ├──────────────────────┼─────────────────┼───────────────┼───────────────┤
+  │ tensor-numpy         │ 625.9 s         │ 643.1 s       │ 0.8× / 0.9×   │
+  ├──────────────────────┼─────────────────┼───────────────┼───────────────┤
+  │ Original ChromHMM    │ 501.6 s         │ 549.0 s       │ –             │
+  │ (Java)               │                 │               │               │
+  └──────────────────────┴─────────────────┴───────────────┴───────────────┘
+
+  The times are consistent this time: for every version, the run with images is
+  slightly slower than the one without. That was not the case in the throttled
+  attempt.
+
+  What stands out
+  - 2p-tensor-java trains 1.96× faster than tensor-java (123.6 s against 242.5
+    s). Running the forward and backward passes at the same time, then splitting
+    the runs, scales almost perfectly to 2 threads on the whole genome.
+  - tensor-numba gains 4.8× end to end, a bit less than the 5.5× on 4
+    chromosomes. Its training alone is 5.8× faster than Java's (84.9 s against
+    490.1 s). The end-to-end figure is lower because the Python versions spend
+    16 s binarizing, against 5 s for Java.
+  - Images matter less now: with images, Java adds 47 s and tensor-numba 10 s,
+    small next to training times of minutes. The two halves of the plot look
+    almost the same.
+
+  Nothing is committed: out/ and the two memory notes are the only things that
+  changed.
+
+✻ Crunched for 45s · done 3:51 PM
+
+※ recap: We're benchmarking the tensor versions of ChromHMM on the whole hg19 genome, and the single-thread and 2p runs are finished, identical to Java and plotted. Next, look at out/end_to_end.png and tell me whether to commit. (turn off recaps in /config)
+
+❯ Is it possible to write the tensor-java version in C++, and call only the     
+  modified functions directly from the java code?                               
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● Yes, this is possible. Only one function would move to C++, the kernel
+  TensorForwardBackward.estep. ChromHMM's Java code would stay the same and call
+  the C++ version through a thin Java wrapper.
+
+  Where the C++ goes
+  The tensor changes are already isolated in TensorForwardBackward.java.
+  ChromHMM.java calls only makeRuns and estep: once for training (line 9313),
+  once for -p (in NewThread) and once for segmentation (line 6630). estep holds
+  the Brick precomputation, the forward pass, the backward pass, and the
+  posteriors and expected counts, i.e. almost all of the training time. Only
+  estep needs to be native; makeRuns runs once per chromosome and is cheap.
+
+  How Java would call it
+  Java 25 (the version here) has the Foreign Function & Memory API
+  (java.lang.foreign), final since Java 22. It replaces JNI:
+  - The C++ kernel is compiled into a shared library libtensorfb.so with an
+    extern "C" function. g++ is installed.
+  - The Java wrapper looks it up once with
+    Linker.nativeLinker().downcallHandle(...), then calls it like a static
+    method.
+  - With Linker.Option.critical(true), the C++ code reads and writes Java's own
+    int[] and double[] arrays without copying them. That matters for the
+    observations, one int per bin.
+  - The only copying is the small double[][] arrays (emissions, transitions,
+    accumulators, at most 8 × 8 or so): they are flattened once per call. No JNI
+    headers and no C glue code are needed.
+
+  JNI would also work, but it needs generated headers and more boilerplate, with
+  no advantage here.
+
+  What it would likely gain
+  - The gap between tensor-java (242 s of training) and tensor-numba (85 s) runs
+    the same algorithm, so it comes from code generation. HotSpot doesn't
+    vectorize the inner loops: the axpy loops of the Brick updates and the 8 × 8
+    ξ update. numba's LLVM backend does.
+  - C++ with -O3 -march=native gets the same vectorization, so I'd expect
+    training around numba's time or a little better. 2p-tensor-java's two
+    threads would then halve that again.
+  - That is an estimate, not a measurement.
+
+  Things to weigh
+  - Fairness: it is no longer pure Java against pure Java. It becomes the same
+    position as tensor-numba: a compiled kernel inside a program in another
+    language. The original ChromHMM would remain the Java reference. I'd present
+    it as a separate version, not as a replacement for tensor-java.
+  - Portability: ChromHMM is one jar that runs anywhere. This version needs a
+    .so built for each machine. That's fine for benchmarks, but it changes how
+    the tool would be distributed.
+  - Correctness check: the same as for the other versions. The model should
+    match Java's to rounding, and the BED file should be identical.
+
+  If you want it, I'd build it as two new versions alongside the others:
+  - tensor-cpp: the C++ kernel, one thread;
+  - 2p-tensor-cpp: the C++ kernel with the 2-thread split.
+
+  Each would get its own build.sh (g++ for the library, javac for the wrapper),
+  a section in run_pipeline.sh, and its place in the plot's 1-thread and
+  2-thread rows.
+
+✻ Cooked for 25s · done 4:11 PM
+
+❯ /effort                                                                       
+  ⎿  Set effort level to medium (saved as your default for new sessions):
+     Balanced approach with standard implementation and testing
+
+❯ Let's discuss more about it. What do you think about creating a complete C++  
+  porting with the accelerated tensor functions? Do you have any other idea to  
+  maintain portability. Consider that we want to create also the CUDA version.  
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● A full C++ port isn't the best route, in my view. What I'd build instead is
+  one native kernel library, with a CPU backend and a CUDA backend, that 
+  ChromHMM's Java code calls when the library is present and skips when it 
+  isn't. That keeps ChromHMM portable and gives the CUDA version a natural
+  place.
+
+  Why not a full port
+
+  - Size: ChromHMM is about 27,000 lines of Java. Our pipeline uses three
+    commands (BinarizeBam, LearnModel, MakeSegmentation), but even those pull in
+    BAM reading (which would need htslib), the model and BED writers, the
+    images and the web page.
+  - Little speed to gain: almost all of the time is in estep, and that's the
+    only part that gets faster in C++. Training is 490 of Java's 502 s, and Java
+    binarizes in 5 s, three times faster than our Python.
+  - Risk: every line rewritten can change behaviour, and identical BEDs are our
+    acceptance test. "Drop-in acceleration of the ChromHMM people already use"
+    is also a stronger claim than "a new reimplementation". With the PASC27
+    deadline on 12 December, a port would compete with the paper for time.
+
+  The native library
+
+  ChromHMM.java (unchanged)
+     └── TensorForwardBackward.estep(...)            Java wrapper, same API as 
+  today
+           ├── libtensorfb, CUDA backend             if a GPU and the library 
+  are there
+           ├── libtensorfb, CPU backend (C++)        if the library is there
+           └── pure-Java tensor kernel               always available: the 
+  fallback
+
+  - One C interface (extern "C" tfb_estep(...) on flat arrays), with two
+    implementations behind it: C++ for the CPU and CUDA for the GPU.
+  - Java calls it through the FFM API (Java 22+). Python can call the same
+    library through ctypes, so tensor-numba and the Java versions could share
+    one kernel.
+  - The fallback keeps portability: with no library, ChromHMM runs the pure-Java
+    tensor kernel, as tensor-java does today. It stays one jar that runs
+    anywhere, and gets faster where it can.
+  - Precedent: GATK, which is on your PATH, does exactly this. Its PairHMM uses
+    Intel's native GKL library (AVX, and at one point FPGA) when available and
+    falls back to Java otherwise. It's a pattern a bioinformatics reader will
+    recognise.
+
+  Ways to make the native part itself portable:
+  - Ship the libraries inside the jar for linux-x86_64, linux-aarch64,
+    macOS-arm64 and Windows, and extract the right one at start-up (sqlite-jdbc
+    and netty do this).
+  - Choose the SIMD level at run time (SSE / AVX2 / AVX-512, through function
+    multiversioning or one build per level) instead of compiling with
+    -march=native. Benchmarks can still use -march=native.
+  - For GPUs beyond NVIDIA, HIP compiles the same source for NVIDIA and AMD.
+    SYCL or Kokkos go further, at the cost of an extra dependency. I'd start
+    with plain CUDA and keep the kernels simple enough to port with hipify if it
+    ever matters.
+
+  What changes on a GPU
+
+  Parallelism. 2p-tensor-java already has the structure a GPU needs:
+  - Phase 1: the chains of boundary values across runs. Each step multiplies by
+    a matrix, and matrix products are associative, so on a GPU a parallel scan
+    computes all the boundaries in log-depth instead of R sequential steps. The
+    forward and backward chains run at the same time.
+  - Phase 2: once the boundaries are known, every run is independent. That's
+    tens of thousands of runs per chromosome, about 180,000 on the whole genome,
+    each one a GPU work item. The expected counts G and ξ are then reduced over
+    the runs.
+  - Bricks: one per observation combination and position, also parallel.
+
+  So 2p-tensor-java is the 2-thread case of the GPU algorithm. With a scan for
+  phase 1, the same code scales to all CPU cores as well.
+
+  Precision is the main problem. Your GPU is an RTX 4060 Laptop. Consumer NVIDIA
+  cards run double precision at 1/64 of single precision, and ChromHMM uses
+  doubles everywhere.
+  - The Brick formulation helps, because every power and every boundary vector
+    is normalised, so the values stay in range.
+  - Single precision might still be accurate enough to give the identical BED,
+    and that is our acceptance criterion. A first experiment would answer it:
+    run the tensor kernel in single precision in numba and compare.
+  - If single precision isn't enough, the options are mixed precision (single
+    for the inner loops, double for accumulation), or accepting that double
+    precision only pays off on data-centre GPUs (A100/H100).
+
+  Toolkit. nvcc isn't installed on this machine: the CUDA toolkit has to be
+  installed first.
+
+  Order I'd suggest
+
+  1. tensor-cpp: the C++ CPU backend, called from tensor-java through FFM with
+     the Java fallback. This fixes the C interface, and it measures what proper
+     vectorization gives against tensor-java (242 s) and tensor-numba (85 s).
+  2. The precision experiment in numba, single precision against double, before
+     writing any CUDA.
+  3. The CUDA backend: parallel scan for the boundaries, one work item per run,
+     reductions for G and ξ, behind the same C interface.
+  4. Multicore CPU with the same decomposition (scan plus parallel runs),
+     generalising 2p.
+
+  Should I start with step 1?
+
+✻ Brewed for 39s · done 4:17 PM
+
+❯ Okay let's proceed with the native library idea. Create the infrastucture to  
+  do this without coding the C++ and CUDA versione for now. I onmly need the    
+  folders, files and compilation infrastructure (make it easy, like using       
+  make).                                                                        
+
+● Let me look at the kernel's exact interface first, since the C interface has
+  to mirror it.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The C interface will mirror estep exactly. Let me check a few things the build
+  depends on: how plot_pipeline.py uses ORDER, whether there is a .gitignore,
+  and step 0 of the pipeline.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The repo's .gitignore (a CMake template) excludes every file named Makefile,
+  so I'm adding an exception for the new one; build/ and *.so are already
+  ignored. · summary
+
+● Write(implementations/tensor-native/include/tensorfb.h)
+  ⎿  Wrote 66 lines to implementations/tensor-native/include/tensorfb.h
+       1 /*
+       2  * libtensorfb: the tensor forward-backward of ChromHMM (one chr
+         omosome per call) as a native library.
+       3  *
+       4  * One interface, several backends, each built into its own libr
+         ary by the Makefile:
+       5  *   src/cpu/tensorfb.cpp   C++             -> build/libtensorfb
+         _cpu.so
+       6  *   src/cuda/tensorfb.cu   CUDA            -> build/libtensorfb
+         _cuda.so
+     … +60 lines (ctrl+o to expand)
+
+● Write(implementations/tensor-native/src/cpu/tensorfb.cpp)
+  ⎿  Wrote 23 lines to implementations/tensor-native/src/cpu/tensorfb.cpp
+      1 // libtensorfb, CPU backend (C++): the tensor forward-backward of
+         include/tensorfb.h.
+      2 // Not written yet: tfb_estep returns TFB_NOT_IMPLEMENTED, so the
+         Java ChromHMM runs its own kernel.
+      3 
+      4 #include "tensorfb.h"
+      5 
+      6 extern "C" const char *tfb_backend(void)
+      7 {
+      8     return "cpu";
+     … +15 lines (ctrl+o to expand)
+
+● Write(implementations/tensor-native/src/cuda/tensorfb.cu)
+  ⎿  Wrote 28 lines to implementations/tensor-native/src/cuda/tensorfb.cu
+      1 // libtensorfb, CUDA backend: the tensor forward-backward of incl
+        ude/tensorfb.h on the GPU.
+      2 // Not written yet: tfb_estep returns TFB_NOT_IMPLEMENTED, so the
+         Java ChromHMM runs its own kernel.
+      3 //
+      4 // Planned decomposition: Bricks in parallel over combinations an
+        d powers; the boundary values of the forward and
+      5 // backward chains by a parallel scan of the run matrices; then o
+        ne work item per run (posteriors, expected
+      6 // transitions), reduced into gammaobservedsum and sxi. The host
+     … +23 lines (~1 KB) (ctrl+o to expand)
+
+● Write(implementations/tensor-native/java/edu/mit/compbio/ChromHMM/TensorForwar
+       dBackward.java)
+  ⎿  Wrote 25 lines to implementations/tensor-native/java/edu/mit/compbio/C
+     hromHMM/TensorForwardBackward.java
+       1 package edu.mit.compbio.ChromHMM;
+       2 
+       3 /**
+       4  * The kernel that tensor-java's ChromHMM.java calls (same class
+          name and API), with the work done by the native
+       5  * library libtensorfb when one is loaded (java -Dtensorfb.libra
+         ry=<path>, see TensorNative), and by the pure-Java
+       6  * kernel of tensor-java otherwise.
+       7  *
+       8  * The parent class, TensorForwardBackwardJava, is tensor-java's
+     … +18 lines (ctrl+o to expand)
+
+● Write(implementations/tensor-native/java/edu/mit/compbio/ChromHMM/TensorNative
+       .java)
+  ⎿  Wrote 192 lines to implementations/tensor-native/java/edu/mit/compbio/
+     ChromHMM/TensorNative.java
+      1 package edu.mit.compbio.ChromHMM;
+      2 
+      3 import java.lang.foreign.Arena;
+      4 import java.lang.foreign.FunctionDescriptor;
+      5 import java.lang.foreign.Linker;
+      6 import java.lang.foreign.MemorySegment;
+      7 import java.lang.foreign.SymbolLookup;
+      8 import java.lang.invoke.MethodHandle;
+      9 import java.nio.file.Path;
+     … +183 lines (ctrl+o to expand)
+
+● Write(implementations/tensor-native/Makefile)
+  ⎿  Wrote 68 lines to implementations/tensor-native/Makefile
+       1 # Builds the native tensor forward-backward (libtensorfb) and th
+         e Java ChromHMM that calls it.
+       2 #
+       3 #   make           the jar and the CPU library     -> build/Chro
+         mHMM.jar, build/libtensorfb_cpu.so
+       4 #   make cpu       the CPU library only (C++)      -> build/libt
+         ensorfb_cpu.so
+       5 #   make cuda      the CUDA library (needs nvcc)   -> build/libt
+         ensorfb_cuda.so
+       6 #   make jar       the jar only                    -> build/Chro
+     … +63 lines (~3 KB) (ctrl+o to expand)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; printf '\n# the Makefile of the
+      native tensor library (the CMake rule above ignores every
+      Makefile)\n!implementations/tenso…)
+  ⎿  make: Entering directory '/home/lor3ny/dev/fast-genseg-hmm/implementat
+     ions/tensor-native'
+     mkdir -p build/java
+     … +16 lines (ctrl+o to expand)
+  ⎿  Updated .gitignore +3
+      70 
+      71  # Python bytecode
+      72  __pycache__/
+      73 +                                                               
+      74 +# the Makefile of the native tensor library (the CMake rule abo
+         +ve ignores every Makefile)                                     
+      75 +!implementations/tensor-native/Makefile                        
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The javac on your PATH is version 17, which has no FFM API, while java is 25.
+  Let me see whether a newer compiler is installed:
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The C++ library builds cleanly, but the Java side needs a JDK 22+ compiler
+  that this machine lacks (only JDK 17 is installed). I'm making the Makefile
+  report that clearly, then wiring the version into the pipeline, plotter and
+  README. · summary
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='implementations/tensor-native/Makefile'; s=open(p).read()…)
+  ⎿  javac is version 17.0.21.1: the FFM API needs JDK 22+ (see JAVAC in th
+     e Makefile)
+     … +28 lines (ctrl+o to expand)
+  ⎿  Updated implementations/tensor-native/Makefile +3 -1
+      26  NVCC      = nvcc
+      27  NVCCFLAGS = -O3 -std=c++17 -arch=native -Xcompiler -fPIC -Iincl
+          ude
+      28 
+      29 -# Java (the FFM API needs Java 22+)                            
+      29 +# Java: the FFM API needs a JDK 22+ compiler (Fedora: sudo dnf 
+         +install java-25-openjdk-devel); if the javac on                
+      30 +# the PATH is older, give the path:   make JAVAC=/usr/lib/jvm/j
+         +ava-25-openjdk/bin/javac                                       
+      31  JAVAC     = javac
+      32  JAVASOURCES = $(TENSORJAVA)/ChromHMM.java \
+      33                java/edu/mit/compbio/ChromHMM/TensorForwardBackwa
+          rd.java \
+     ...
+      59          sed 's/\bTensorForwardBackward\b/TensorForwardBackwardJ
+          ava/g' $< > $@
+      60 
+      61  build/ChromHMM.jar: $(JAVASOURCES) $(ROOT)/chromhmm/ChromHMM.ja
+          r
+      62 +        @$(JAVAC) -version 2>&1 | awk '{ split($$2, v, "."); if
+         + (v[1] < 22) { print "$(JAVAC) is version " $$2 ": the FFM API 
+         +needs JDK 22+ (see JAVAC in the Makefile)"; exit 1 } }'        
+      63          rm -rf build/classes
+      64          $(JAVAC) -nowarn -encoding UTF-8 --release 22 -cp $(ROO
+          T)/chromhmm/ChromHMM.jar -d build/classes $(JAVASOURCES)
+      65          cp $(ROOT)/chromhmm/ChromHMM.jar $@
+
+● Now the pipeline sections, generated from the tensor-java section and
+  commented out until the kernels exist, so run_pipeline.sh keeps working as it
+  is today:
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='run_pipeline.sh'; s=open(p).read()…)
+  ⎿  syntax-ok
+     0
+     # /usr/bin/time -f %e -o out/no-images/tensor-cpp/time_learnmodel.txt
+     … +17 lines (ctrl+o to expand)
+  ⎿  Updated run_pipeline.sh +55
+      38  #    (implementations/2p-tensor-java/ChromHMM.jar), needed by t
+          he 2p-tensor-java section. Not timed.
+      39  implementations/tensor-java/build.sh
+      40  implementations/2p-tensor-java/build.sh
+      41 +#    The Java ChromHMM calling the native tensor library and th
+         +e library's CPU backend (implementations/tensor-native/        
+      42 +#    build/), needed by the tensor-cpp section; add "cuda" for 
+         +the tensor-cuda section. Commented out with them.              
+      43 +# make -C implementations/tensor-native                        
+      44 
+      45 
+      46 
+     ...
+      298  /usr/bin/time -f %e -o out/no-images/2p-tensor-java/time_segme
+           ntation.txt taskset -c 2,3 \
+      299      java -Xmx8000M -jar implementations/2p-tensor-java/ChromHM
+           M.jar MakeSegmentation -tensor \
+      300      out/no-images/2p-tensor-java/model/model_8_999.txt out/no-
+           images/2p-tensor-java/binary out/no-images/2p-tensor-java/segm
+           entation > out/no-images/2p-tensor-java/segmentation.log 2>&1
+      301 +                                                              
+      302 +                                                              
+      303 +# tensor-cpp: the Java ChromHMM calling the C++ tensor kernel 
+          +of libtensorfb (implementations/tensor-native/, option        
+      304 +# -tensor). Commented out until src/cpu/tensorfb.cpp has its k
+          +ernel: until then the jar runs the Java kernel.               
+      305 +# echo "--- tensor-cpp"                                       
+      306 +# mkdir -p out/with-images/tensor-cpp out/no-images/tensor-cpp
+      307 +# #   with the images                                         
+      308 +# /usr/bin/time -f %e -o out/with-images/tensor-cpp/time_binar
+          +ize.txt taskset -c 2 \                                        
+      309 +#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          +ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          +8000M -jar implementations/tensor-native/build/ChromHMM.jar Bi
+          +narizeBam \                                                   
+      310 +#     input/hg19.txt input/bam input/cellmarkfiletable.txt out
+          +/with-images/tensor-cpp/binary > out/with-images/tensor-cpp/bi
+          +narize.log 2>&1                                               
+      311 +# /usr/bin/time -f %e -o out/with-images/tensor-cpp/time_learn
+          +model.txt taskset -c 2 \                                      
+      312 +#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          +ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          +8000M -jar implementations/tensor-native/build/ChromHMM.jar Le
+          +arnModel -tensor -init random -nobed -noautoopen \            
+      313 +#     out/with-images/tensor-cpp/binary out/with-images/tensor
+          +-cpp/model 8 hg19 > out/with-images/tensor-cpp/learnmodel.log 
+          +2>&1                                                          
+      314 +# /usr/bin/time -f %e -o out/with-images/tensor-cpp/time_segme
+          +ntation.txt taskset -c 2 \                                    
+      315 +#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          +ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          +8000M -jar implementations/tensor-native/build/ChromHMM.jar Ma
+          +keSegmentation -tensor \                                      
+      316 +#     out/with-images/tensor-cpp/model/model_8_999.txt out/wit
+          +h-images/tensor-cpp/binary out/with-images/tensor-cpp/segmenta
+          +tion > out/with-images/tensor-cpp/segmentation.log 2>&1       
+      317 +# #   without the images (-noimage)                           
+      318 +# /usr/bin/time -f %e -o out/no-images/tensor-cpp/time_binariz
+          +e.txt taskset -c 2 \                                          
+      319 +#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          +ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          +8000M -jar implementations/tensor-native/build/ChromHMM.jar Bi
+          +narizeBam \                                                   
+      320 +#     input/hg19.txt input/bam input/cellmarkfiletable.txt out
+          +/no-images/tensor-cpp/binary > out/no-images/tensor-cpp/binari
+          +ze.log 2>&1                                                   
+      321 +# /usr/bin/time -f %e -o out/no-images/tensor-cpp/time_learnmo
+          +del.txt taskset -c 2 \                                        
+      322 +#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          +ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          +8000M -jar implementations/tensor-native/build/ChromHMM.jar Le
+          +arnModel -tensor -noimage -init random -nobed -noautoopen \   
+      323 +#     out/no-images/tensor-cpp/binary out/no-images/tensor-cpp
+          +/model 8 hg19 > out/no-images/tensor-cpp/learnmodel.log 2>&1  
+      324 +# /usr/bin/time -f %e -o out/no-images/tensor-cpp/time_segment
+          +ation.txt taskset -c 2 \                                      
+      325 +#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          +ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          +8000M -jar implementations/tensor-native/build/ChromHMM.jar Ma
+          +keSegmentation -tensor \                                      
+      326 +#     out/no-images/tensor-cpp/model/model_8_999.txt out/no-im
+          +ages/tensor-cpp/binary out/no-images/tensor-cpp/segmentation >
+          + out/no-images/tensor-cpp/segmentation.log 2>&1               
+      327 +                                                              
+      328 +                                                              
+     … +24 lines (ctrl+o to expand)
+
+● Now the plotter's version order and the README:
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='plot_pipeline.py'; s=open(p).read()…)
+  ⎿   .gitignore                                         |      3 +
+      README.md                                          |      5 +-
+      implementations/2p-tensor-java/ChromHMM.jar        |    Bin 3965666 -
+     … +224 lines (ctrl+o to expand)
+  ⎿  Updated plot_pipeline.py +1 -1
+      42  NAME = {'java': 'Original ChromHMM (Java)', 'java-p4': 'Origina
+          l ChromHMM (Java, -p 4)'}   # other versions: folder
+      43  # the versions in the order of run_pipeline.sh; any other folde
+          r with times comes after them
+      44  ORDER = ['java', 'java-p4', 'port-python', 'port-numba', 'tenso
+          r-numpy', 'tensor-numba', 'tensor-numba-p4',
+      45 -         'tensor-java', 'tensor-java-p4', '2p-tensor-java']    
+      45 +         'tensor-java', 'tensor-java-p4', '2p-tensor-java', 'te
+         +nsor-cpp', 'tensor-cuda']                                      
+      46  STEPS = [('binarize', 'Binarization'), ('learnmodel', 'Training
+          '), ('segmentation', 'Segmentation')]
+      47  COLOR = {'binarize': '#257de0', 'learnmodel': '#f47230', 'segme
+          ntation': '#00b894'}
+      48  INK, GRID = '#000000', '#e7e7e7'    # text, frames and dividers
+           in black; light vertical gridlines
+  ⎿  Updated README.md +4 -1
+      14    tensor/                  tensor version in Python: NumPy, or
+          compiled with numba (--numba-jit); tests
+      15    tensor-java/             tensor version inside the Java Chrom
+          HMM (option -tensor); build.sh
+      16    2p-tensor-java/          tensor-java's kernel with forward an
+          d backward on two threads (option -tensor); build.sh
+      17 +  tensor-native/           native tensor kernel (libtensorfb: C
+         +++ and CUDA backends, not written yet) called from             
+      18 +                           tensor-java through Java's FFM API, 
+         +with the Java kernel as fallback; Makefile                     
+      19  input/                     the input of every version: bam/, ce
+          llmarkfiletable.txt, hg19.txt
+      20  run_pipeline.sh            runs the pipeline with every version
+          , one section each, with and without images
+      21  plot_pipeline.py           end-to-end plot of the last run, 1,
+          2 or 4 threads x with or without images: out/end_to_end.png
+     ...
+      33  | `tensor-numpy`, `tensor-numba`, `tensor-numba-p4` | tensor ve
+          rsion in Python |
+      34  | `tensor-java`, `tensor-java-p4` | tensor version in Java |
+      35  | `2p-tensor-java` | tensor version in Java, forward and backwa
+          rd pass on 2 threads, then the runs split between them |
+      36 +| `tensor-cpp`, `tensor-cuda` | Java ChromHMM calling the C++ o
+         +r CUDA kernel of `libtensorfb` (sections commented out until wr
+         +itten) |                                                       
+      37 
+      38  `-p 4` switches ChromHMM from its default incremental EM to sta
+          ndard Baum-Welch with one chromosome per thread, as Java does.
+      39  `2p-tensor-java` keeps the default incremental EM and uses 2 th
+          reads inside each chromosome.
+      40 
+      41  ## Run
+      42 
+      40 -Needs Java with a JDK 17+ compiler, and Python 3 with NumPy, nu
+         -mba and matplotlib (pytest for the tests).                     
+      43 +Needs Java with a JDK 17+ compiler (22+ and g++ for `tensor-nat
+         +ive`, nvcc for its CUDA backend), and Python 3 with NumPy, numb
+         +a and matplotlib (pytest for the tests).                       
+      44 
+      45  ```bash
+      46  ./run_pipeline.sh                    # comment out a section to
+           skip a version
+
+● The infrastructure is in place, but I could only verify half of it: there's no
+  Java 22+ compiler here.
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm/implementations/tensor-native;
+      python3 - <<'EOF'
+      p='Makefile'; s=open(p).read()…)
+  ⎿  javac
+     ./include/tensorfb.h
+     ./java/edu/mit/compbio/ChromHMM/TensorForwardBackward.java
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated implementations/tensor-native/Makefile +3 -3
+      26  NVCC      = nvcc
+      27  NVCCFLAGS = -O3 -std=c++17 -arch=native -Xcompiler -fPIC -Iincl
+          ude
+      28 
+      29 -# Java: the FFM API needs a JDK 22+ compiler (Fedora: sudo dnf 
+         -install java-25-openjdk-devel); if the javac on                
+      30 -# the PATH is older, give the path:   make JAVAC=/usr/lib/jvm/j
+         -ava-25-openjdk/bin/javac                                       
+      31 -JAVAC     = javac                                              
+      29 +# Java: the FFM API needs a JDK 22+ compiler (Fedora: sudo dnf 
+         +install java-25-openjdk-devel). The newest javac               
+      30 +# under /usr/lib/jvm if there is one, else the one on the PATH;
+         + or give it:   make JAVAC=<path to javac>                      
+      31 +JAVAC     = $(lastword javac $(sort $(wildcard /usr/lib/jvm/jav
+         +a-2[2-9]*/bin/javac)))                                         
+      32  JAVASOURCES = $(TENSORJAVA)/ChromHMM.java \
+      33                java/edu/mit/compbio/ChromHMM/TensorForwardBackwa
+          rd.java \
+      34                java/edu/mit/compbio/ChromHMM/TensorNative.java \
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The native-library infrastructure is in implementations/tensor-native/, but
+  only half of it is tested. The C++ library builds cleanly. The Java half can't
+  be compiled on this machine: the javac on your PATH is JDK 17, and the API
+  Java needs to call native code (FFM) requires JDK 22 or newer.
+
+  Layout
+  implementations/tensor-native/
+    Makefile                      make | make cpu | make cuda | make jar | make 
+  clean
+    include/tensorfb.h            the C interface: tfb_backend(), tfb_estep(...)
+    src/cpu/tensorfb.cpp          C++ backend, stub   -> 
+  build/libtensorfb_cpu.so
+    src/cuda/tensorfb.cu          CUDA backend, stub  -> 
+  build/libtensorfb_cuda.so
+    java/edu/mit/compbio/ChromHMM/
+      TensorForwardBackward.java  what ChromHMM calls: native kernel if loaded, 
+  else the Java kernel
+      TensorNative.java           loads the library and calls tfb_estep
+
+  How it fits together
+  - The C interface: tfb_estep takes the same arguments as tensor-java's estep,
+    as flat arrays, and returns a status:
+    - TFB_OK: done;
+    - TFB_NOT_IMPLEMENTED: Java runs its own kernel instead;
+    - TFB_ERROR: the run stops.
+
+    The header documents every array. Both stubs return TFB_NOT_IMPLEMENTED for
+    now.
+  - No duplicated Java code. The Makefile copies tensor-java's kernel into
+    build/ under a new name, TensorForwardBackwardJava. The new
+    TensorForwardBackward extends it and replaces only estep. ChromHMM.java is
+    still tensor-java's and is compiled unchanged.
+  - Choosing the backend at run time: java --enable-native-access=ALL-UNNAMED 
+    -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so 
+    -jar implementations/tensor-native/build/ChromHMM.jar .... Without
+    -Dtensorfb.library, the same jar runs the Java kernel, so it stays portable.
+    A line on stderr says which kernel runs.
+  - No copies of the large arrays: the observations and runs are passed to C++
+    as the Java arrays themselves. Only the small parameter matrices are
+    flattened.
+
+  Wired into the repository
+  - run_pipeline.sh has tensor-cpp and tensor-cuda sections and the make build
+    step. All three are commented out until the kernels exist, so the pipeline
+    runs exactly as before.
+  - plot_pipeline.py knows both new names. The README has the new folder and
+    versions.
+  - .gitignore had a CMake rule that ignores every file named Makefile, so this
+    one would never have been committed. I added an exception for it. The build
+    output (build/, *.so) stays ignored.
+
+  Tested
+  - make cpu: compiles without warnings and exports tfb_backend and tfb_estep.
+  - make jar: stops at once with javac is version 17.0.21.1: the FFM API needs 
+    JDK 22+.
+  - make cuda: stops at once with nvcc not found: install the CUDA toolkit.
+
+  To finish the check, two installs are needed:
+  - Java: ! sudo dnf install java-25-openjdk-devel. Java 25 is already
+    installed, but only as a runtime, without its compiler. The Makefile picks
+    the newest javac under /usr/lib/jvm by itself, so nothing else needs
+    configuring. Once it's installed, I'll build the jar and run a small
+    training with the CPU library loaded. It should print loaded … (backend 
+    cpu), fall back to the Java kernel, and give the same model as tensor-java.
+  - CUDA: the CUDA toolkit, for nvcc. It isn't needed until we write the CUDA
+    kernel.
+
+  Nothing is committed.
+
+✻ Churned for 3m 33s · done 4:22 PM
+
+❯ Java installed. GPU must be compiled only if nvcc is present otherwise        
+  compile only the C++ version.                                                 
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm/implementations/tensor-native;
+      python3 - <<'EOF'
+      p='Makefile'; s=open(p).read()…)
+  ⎿  mkdir -p build/java
+     sed 's/\bTensorForwardBackward\b/TensorForwardBackwardJava/g' ../../im
+     plementations/tensor-java/edu/mit/compbio/ChromHMM/TensorForwardBackwa
+     … +24 lines (ctrl+o to expand)
+  ⎿  Updated implementations/tensor-native/Makefile +8 -1
+      1  # Builds the native tensor forward-backward (libtensorfb) and th
+         e Java ChromHMM that calls it.
+      2  #
+      3 -#   make           the jar and the CPU library     -> build/Chro
+        -mHMM.jar, build/libtensorfb_cpu.so                              
+      3 +#   make           the jar, the CPU library, and the CUDA librar
+        +y if nvcc is installed                                          
+      4 +#                                                  -> build/Chro
+        +mHMM.jar, build/libtensorfb_cpu.so (, libtensorfb_cuda.so)      
+      5  #   make cpu       the CPU library only (C++)      -> build/libt
+         ensorfb_cpu.so
+      6  #   make cuda      the CUDA library (needs nvcc)   -> build/libt
+         ensorfb_cuda.so
+      7  #   make jar       the jar only                    -> build/Chro
+         mHMM.jar
+     ...
+      37 
+      38  .PHONY: all cpu cuda jar clean
+      39 
+      40 +# the CUDA library only where nvcc is installed                
+      41 +ifneq ($(shell command -v $(NVCC)),)                           
+      42 +all: jar cpu cuda                                              
+      43 +else                                                           
+      44  all: jar cpu
+      45 +        @echo "nvcc not found: CUDA library not built (only the
+         + C++ one)"                                                     
+      46 +endif                                                          
+      47 
+      48  cpu: build/libtensorfb_cpu.so
+      49 
+
+● findOrThrow exists only from Java 23, and we compile for 22. Switching to
+  find(...).orElseThrow(), which 22 has:
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm/implementations/tensor-native; sed -i
+      's/lookup\.findOrThrow(\("[a-z_]*"\))/lookup.find(\1).orElseThrow()/g'
+      java/edu/mit/co…)
+  ⎿  60:            MethodHandle backend = linker.downcallHandle(lookup.fin
+     d("tfb_backend").orElseThrow(), FunctionDescriptor.of(ADDRESS));
+     74:        return linker.downcallHandle(lookup.find("tfb_estep").orEls
+     … +12 lines (ctrl+o to expand)
+  ⎿  Updated implementations/tensor-native/java/edu/mit/compbio/ChromHMM/Te
+     nsorNative.java +2 -2
+      57          SymbolLookup lookup = SymbolLookup.libraryLookup(Path.o
+          f(szlibrary), Arena.global());
+      58          try
+      59          {
+      60 -            MethodHandle backend = linker.downcallHandle(lookup
+         -.findOrThrow("tfb_backend"), FunctionDescriptor.of(ADDRESS));  
+      60 +            MethodHandle backend = linker.downcallHandle(lookup
+         +.find("tfb_backend").orElseThrow(), FunctionDescriptor.of(ADDRE
+         +SS));                                                          
+      61              String szbackend = ((MemorySegment) backend.invokeE
+          xact()).reinterpret(64).getString(0);
+      62              System.err.println("tensorfb: loaded " + szlibrary
+          + " (backend " + szbackend + ")");
+      63          }
+     ...
+      71                  JAVA_INT, JAVA_INT,
+           // numstates, numcombo
+      72                  ADDRESS, ADDRESS, ADDRESS,
+           // emissionproducts, probinit, transitionprobs
+      73                  ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+           // gammaobservedsum, sxi, gamma0, gamma, loglike
+      74 -        return linker.downcallHandle(lookup.findOrThrow("tfb_es
+         -tep"), estep, Linker.Option.critical(true));                   
+      74 +        return linker.downcallHandle(lookup.find("tfb_estep").o
+         +rElseThrow(), estep, Linker.Option.critical(true));            
+      75      }
+      76 
+      77      /** A heap array as a native pointer argument, NULL for nul
+          l. */
+
+● Built. Now an end-to-end check on chr21: the reference tensor-java jar, then
+  the new jar without a library, then with the C++ library.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The fallback handles all three cases. Next I'll check that the arrays reach
+  C++ intact, using a throwaway probe in the scratchpad rather than the
+  repository. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The infrastructure now builds and runs: make builds the jar and the C++
+  library, and the CUDA library only when nvcc is installed.
+
+  The Makefile
+  - make builds build/ChromHMM.jar and build/libtensorfb_cpu.so, plus
+    build/libtensorfb_cuda.so if nvcc is on the PATH. Without nvcc it prints
+    nvcc not found: CUDA library not built (only the C++ one) and finishes
+    successfully, as it did here.
+  - make cuda asked for explicitly still stops with a clear error when nvcc is
+    missing.
+  - It found your new compiler (/usr/lib/jvm/java-25/bin/javac) by itself. One
+    fix was needed: SymbolLookup.findOrThrow exists only from Java 23, so I
+    replaced it with find(...).orElseThrow(), which works from Java 22.
+
+  Checks on chr21 (240,649 bins, 200 iterations)
+
+  ┌───────────────────────┬──────────────────────────────┬──────────────────┐
+  │          Run          │       What it printed        │      Result      │
+  ├───────────────────────┼──────────────────────────────┼──────────────────┤
+  │                       │ no native library            │ model            │
+  │ New jar, no library   │ (-Dtensorfb.library), using  │ byte-identical   │
+  │                       │ the Java kernel              │ to tensor-java   │
+  ├───────────────────────┼──────────────────────────────┼──────────────────┤
+  │ New jar +             │ loaded … (backend cpu), then │ model            │
+  │ libtensorfb_cpu.so,   │  the library has no          │ byte-identical   │
+  │ training              │ tfb_estep kernel yet, using  │ to tensor-java   │
+  │                       │ the Java kernel              │                  │
+  ├───────────────────────┼──────────────────────────────┼──────────────────┤
+  │ Same, segmentation    │ same two lines               │ BED identical to │
+  │                       │                              │  tensor-java     │
+  └───────────────────────┴──────────────────────────────┴──────────────────┘
+
+  What the C++ side receives. I loaded a throwaway probe library from the
+  scratchpad (not in the repository) that prints its arguments:
+  - 240,649 bins, and the sum of the observations matches the binary file
+    (2,404).
+  - 2,514 runs covering 240,648 bins: all bins except bin 0, as makeRuns
+    produces. The last run ends exactly at the last bin.
+  - The emission and transition rows each sum to 1, so the flattening is
+    correct.
+  - Training passes the posterior sums, ξ, γ₀ and the log-likelihood, and gamma
+    as NULL. Segmentation passes only gamma and the log-likelihood. Both match
+    the header.
+
+  The data reaches C++ intact. The one path I couldn't run is the one where the
+  library returns TFB_OK and Java copies the results back. It will be tested
+  with the first real kernel, by comparing its model with tensor-java's.
+
+  The next step is the C++ kernel in src/cpu/tensorfb.cpp. Then uncomment the
+  make line in step 0 of run_pipeline.sh and the tensor-cpp section.
+
+  Nothing is committed.
+
+✻ Sautéed for 48s · done 4:26 PM
+
+❯ Write on the README how to compile and the dependencies                       
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='README.md'; s=open(p).read()…)
+  ⎿  ## Dependencies
+
+     | Needed for | Dependency | Tested with |
+     … +51 lines (ctrl+o to expand)
+  ⎿  Updated README.md +40 -2
+      38  `-p 4` switches ChromHMM from its default incremental EM to sta
+          ndard Baum-Welch with one chromosome per thread, as Java does.
+      39  `2p-tensor-java` keeps the default incremental EM and uses 2 th
+          reads inside each chromosome.
+      40 
+      41 -## Run                                                         
+      41 +## Dependencies                                                
+      42 
+      43 -Needs Java with a JDK 17+ compiler (22+ and g++ for `tensor-nat
+         -ive`, nvcc for its CUDA backend), and Python 3 with NumPy, numb
+         -a and matplotlib (pytest for the tests).                       
+      43 +| Needed for | Dependency | Tested with |                      
+      44 +| --- | --- | --- |                                            
+      45 +| `java`, `tensor-java`, `2p-tensor-java` | Java runtime 17+; J
+         +DK 17+ (`javac`, `jar`) to build | Java 25 |                   
+      46 +| `tensor-native` | JDK 22+ (the FFM API), `make`, `g++` (C++17
+         +) | JDK 25, GCC 16, GNU Make 4.4 |                             
+      47 +| `tensor-native`, CUDA backend (optional) | CUDA toolkit (`nvc
+         +c`) | not installed yet |                                      
+      48 +| `port-*`, `tensor-*` in Python, plots | Python 3 with NumPy, 
+         +numba, matplotlib; pytest for the tests | Python 3.14, NumPy 2.
+         +4, numba 0.64, matplotlib 3.10 |                               
+      49 +| Pipeline | `taskset` (util-linux), GNU `time` (`/usr/bin/time
+         +`) | |                                                         
+      50 +| Cutting the input BAMs (already in `input/`) | `samtools` | 1
+         +.25 |                                                          
+      51 
+      52 +On Fedora: `sudo dnf install java-25-openjdk-devel gcc-c++ make
+         + samtools util-linux time`, and                                
+      53 +`pip install numpy numba matplotlib pytest`.                   
+      54 +                                                               
+      55 +## Build                                                       
+      56 +                                                               
+      57 +Run from the repository root. `run_pipeline.sh` builds the Java
+         + versions itself (step 0), so this is only needed              
+      58 +to build them separately.                                      
+      59 +                                                               
+      60  ```bash
+      61 +implementations/tensor-java/build.sh       # -> implementations
+         +/tensor-java/ChromHMM.jar                                      
+      62 +implementations/2p-tensor-java/build.sh    # -> implementations
+         +/2p-tensor-java/ChromHMM.jar                                   
+      63 +make -C implementations/tensor-native      # -> implementations
+         +/tensor-native/build/ChromHMM.jar, libtensorfb_cpu.so,         
+      64 +                                           #    and libtensorfb
+         +_cuda.so if nvcc is installed                                  
+      65 +```                                                            
+      66 +                                                               
+      67 +Each build compiles the modified classes against the original `
+         +chromhmm/ChromHMM.jar` and adds them to a copy of it.          
+      68 +`make -C implementations/tensor-native` also takes `cpu`, `cuda
+         +`, `jar` or `clean`. It picks the newest `javac`               
+      69 +under `/usr/lib/jvm`; to use another one: `make -C implementati
+         +ons/tensor-native JAVAC=<path to javac>`.                      
+      70 +The Python versions need no build: numba compiles them on the f
+         +irst call.                                                     
+      71 +                                                               
+      72 +The native jar chooses its kernel when Java starts. Without `-D
+         +tensorfb.library`, it runs the Java kernel, as                 
+      73 +`tensor-java` does:                                            
+      74 +                                                               
+      75 +```bash                                                        
+     … +11 lines (ctrl+o to expand)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='README.md'; s=open(p).read()…)
+  ⎿  57:Run from the repository root. `run_pipeline.sh` builds `tensor-java
+     ` and `2p-tensor-java` itself (step 0); its
+  ⎿  Updated README.md +3 -2
+      54 
+      55  ## Build
+      56 
+      57 -Run from the repository root. `run_pipeline.sh` builds the Java
+         - versions itself (step 0), so this is only needed              
+      58 -to build them separately.                                      
+      57 +Run from the repository root. `run_pipeline.sh` builds `tensor-
+         +java` and `2p-tensor-java` itself (step 0); its                
+      58 +`make` line for `tensor-native` is commented out, like the `ten
+         +sor-cpp` and `tensor-cuda` sections, until the native          
+      59 +kernels are written.                                           
+      60 
+      61  ```bash
+      62  implementations/tensor-java/build.sh       # -> implementations
+          /tensor-java/ChromHMM.jar
+
+● I've added two sections to the README, before Run.
+
+  Dependencies
+  - A table listing, for each group of versions, what it needs and the version
+    tested here:
+    - the Java versions: JDK 17+;
+    - tensor-native: JDK 22+, make and g++;
+    - its CUDA backend: nvcc, optional and not installed yet;
+    - the Python versions: NumPy, numba, matplotlib, and pytest for the tests;
+    - the pipeline: taskset and GNU time;
+    - cutting the input BAMs: samtools.
+  - The Fedora dnf and pip commands that install all of them.
+
+  Build
+  - One command per version: the two build.sh scripts and make -C 
+    implementations/tensor-native, each with the file it produces.
+  - What a build does: it compiles the modified classes against the original jar
+    and adds them to a copy of it.
+  - The other make targets (cpu, cuda, jar, clean), how javac is chosen, and how
+    to give another one with JAVAC=.
+  - A note that the CUDA library is built only when nvcc is present.
+  - That run_pipeline.sh builds tensor-java and 2p-tensor-java itself, while its
+    make line for tensor-native stays commented out until the kernels exist.
+  - A note that the Python versions need no build step.
+  - The java command that loads the native library, and what happens without
+    -Dtensorfb.library: it runs the Java kernel.
+
+  The Run section is unchanged, minus the dependency line, which moved into the
+  new table.
+
+  I took the "Tested with" versions from this machine: Java 25, GCC 16, Make
+  4.4, Python 3.14, NumPy 2.4, numba 0.64, matplotlib 3.10 and samtools 1.25. I
+  didn't run the Fedora install commands themselves.
+
+✻ Churned for 24s · done 4:29 PM
+
+❯ Explain to me how to compile and execute                                      
+
+● Everything runs from the repository root, ~/dev/fast-genseg-hmm.
+
+  Compile
+
+  Only the Java versions need compiling. The Python versions (port-*,
+  tensor-numpy, tensor-numba) are compiled by numba the first time they run.
+
+  implementations/tensor-java/build.sh       # tensor-java     -> 
+  implementations/tensor-java/ChromHMM.jar
+  implementations/2p-tensor-java/build.sh    # 2p-tensor-java  -> 
+  implementations/2p-tensor-java/ChromHMM.jar
+  make -C implementations/tensor-native      # native library  -> 
+  implementations/tensor-native/build/
+
+  - build.sh compiles tensor-java's ChromHMM.java and the tensor kernel against
+    the original chromhmm/ChromHMM.jar, then puts the new classes into a copy of
+    that jar.
+  - make -C implementations/tensor-native builds three things into build/:
+    - ChromHMM.jar: ChromHMM with the class that calls the library;
+    - libtensorfb_cpu.so: the C++ library, built with g++;
+    - libtensorfb_cuda.so: the CUDA library, built only if nvcc is installed
+      (right now it isn't, and make says so).
+  - Other make targets: make -C implementations/tensor-native cpu (C++ library
+    only), jar (jar only), cuda (CUDA library only), clean (removes build/).
+  - make rebuilds only what changed. For example, after editing
+    src/cpu/tensorfb.cpp, it recompiles only the C++ library.
+
+  You don't need to compile by hand before the pipeline: run_pipeline.sh does
+  step 0 itself.
+
+  Execute
+
+  The whole benchmark:
+  ./run_pipeline.sh          # deletes out/, then binarizes, trains and segments
+  with every enabled version
+  python3 plot_pipeline.py   # prints the tables, checks each BED against 
+  Java's, writes out/end_to_end.png
+  To skip a version, comment out its section in run_pipeline.sh. Right now the
+  -p 4 sections, port-python, tensor-cpp and tensor-cuda are off.
+
+  One version by hand is always the same three ChromHMM commands. For example,
+  tensor-java:
+  java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar BinarizeBam \
+       input/hg19.txt input/bam input/cellmarkfiletable.txt mybinary
+  java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar LearnModel
+  -tensor -noimage -init random -nobed -noautoopen \
+       mybinary mymodel 8 hg19
+  java -Xmx8000M -jar implementations/tensor-java/ChromHMM.jar MakeSegmentation
+  -tensor \
+       mymodel/model_8_999.txt mybinary mysegmentation
+  - -tensor switches on the tensor kernel. Without it, the jar behaves like the
+    original ChromHMM.
+  - -noimage skips the per-iteration images.
+  - For 2p-tensor-java, use the jar in implementations/2p-tensor-java/ instead.
+
+  The native version uses the same commands, with the native jar and two more
+  Java options:
+  java --enable-native-access=ALL-UNNAMED \
+       -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so
+  \
+       -Xmx8000M -jar implementations/tensor-native/build/ChromHMM.jar
+  LearnModel -tensor -noimage -init random -nobed -noautoopen \
+       mybinary mymodel 8 hg19
+  - -Dtensorfb.library=… chooses the backend: libtensorfb_cpu.so for C++, or
+    libtensorfb_cuda.so for CUDA once it exists.
+  - Without that option, the jar runs the Java kernel, like tensor-java.
+  - --enable-native-access=ALL-UNNAMED allows Java to call native code. Without
+    it, Java 25 only prints a warning.
+  - The first lines of the output say which kernel runs, for example tensorfb: 
+    loaded … (backend cpu).
+
+  Current state of the native version: the C++ and CUDA kernels are still empty
+  stubs. The library loads, prints the library has no tfb_estep kernel yet, 
+  using the Java kernel, and the Java kernel does the work, so the results equal
+  tensor-java's.
+
+  Once the C++ kernel is written in src/cpu/tensorfb.cpp:
+  1. run make -C implementations/tensor-native;
+  2. in run_pipeline.sh, uncomment the make line of step 0 and the tensor-cpp
+     section;
+  3. run the pipeline and the plotter as usual.
+
+  Tests for the Python tensor version: python3 -m pytest 
+  implementations/tensor/test_ChromHMM.py.
+
+✻ Baked for 14s · done 4:31 PM
+
+❯ create a build_tensor.sh script in the main folder to automate the            
+  compilation                                                                   
+● Write(build_tensor.sh)
+  ⎿  Wrote 18 lines to build_tensor.sh
+      1 #!/usr/bin/env bash
+      2 # Builds every compiled tensor version. The Python versions need 
+        no build (numba compiles them on the first call).
+      3 #
+      4 # Run from the repository root:   ./build_tensor.sh
+      5 set -e
+      6 
+      7 # tensor-java: the Java ChromHMM with the tensor forward-backward
+         (JDK 17+)
+      8 #   -> implementations/tensor-java/ChromHMM.jar
+     … +10 lines (ctrl+o to expand)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; chmod +x build_tensor.sh;
+      ./build_tensor.sh 2>&1 | grep -v "^Note:" | tail -5; echo "exit $?"; ls
+      -la implementations/tenso…)
+  ⎿  make: Entering directory '/home/lor3ny/dev/fast-genseg-hmm/implementat
+     ions/tensor-native'
+     nvcc not found: CUDA library not built (only the C++ one)
+     … +11 lines (ctrl+o to expand)
+  ⎿  (file diff unavailable for this command; 2 files changed)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='README.md'; s=open(p).read()…)
+  ⎿  20:build_tensor.sh            builds every compiled tensor version (te
+     nsor-java, 2p-tensor-java, tensor-native)
+     58:Run from the repository root. `./build_tensor.sh` runs the three bu
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated README.md +2 -1
+      17    tensor-native/           native tensor kernel (libtensorfb: C
+          ++ and CUDA backends, not written yet) called from
+      18                             tensor-java through Java's FFM API,
+          with the Java kernel as fallback; Makefile
+      19  input/                     the input of every version: bam/, ce
+          llmarkfiletable.txt, hg19.txt
+      20 +build_tensor.sh            builds every compiled tensor version
+         + (tensor-java, 2p-tensor-java, tensor-native)                  
+      21  run_pipeline.sh            runs the pipeline with every version
+          , one section each, with and without images
+      22  plot_pipeline.py           end-to-end plot of the last run, 1,
+          2 or 4 threads x with or without images: out/end_to_end.png
+      23  out/with-images/<version>/ results with ChromHMM's per-iteratio
+          n images: binary/, model/, segmentation/, logs, times
+     ...
+      55 
+      56  ## Build
+      57 
+      57 -Run from the repository root. `run_pipeline.sh` builds `tensor-
+         -java` and `2p-tensor-java` itself (step 0); its                
+      58 +Run from the repository root. `./build_tensor.sh` runs the thre
+         +e builds below in order. `run_pipeline.sh` builds `tensor-java`
+         + and `2p-tensor-java` itself (step 0); its                     
+      59  `make` line for `tensor-native` is commented out, like the `ten
+          sor-cpp` and `tensor-cuda` sections, until the native
+      60  kernels are written.
+      61 
+
+● I added build_tensor.sh in the main folder; running it now built all three
+  versions without errors. Run it from the repository root:
+
+  ./build_tensor.sh
+
+  It runs three builds in order, each a plain commented command, and stops at
+  the first error:
+  1. implementations/tensor-java/build.sh builds
+     implementations/tensor-java/ChromHMM.jar.
+  2. implementations/2p-tensor-java/build.sh builds
+     implementations/2p-tensor-java/ChromHMM.jar.
+  3. make -C implementations/tensor-native builds build/ChromHMM.jar and
+     libtensorfb_cpu.so. It also builds libtensorfb_cuda.so when nvcc is
+     installed; here it printed "nvcc not found: CUDA library not built (only
+     the C++ one)", as expected.
+
+  The README now lists the script in the layout and in the Build section.
+
+  run_pipeline.sh still runs its own step 0, which builds tensor-java and
+  2p-tensor-java, so it still works on a machine with only JDK 17. Once the C++
+  kernel exists, step 0 can simply call ./build_tensor.sh.
+
+✻ Worked for 19s · done 4:33 PM
+
+❯ In the run_pipeline don't build but verify if it has been built, otherwise    
+  stop                                                                          
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The check should come before rm -rf out, so a missing build doesn't wipe the
+  previous results.
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='run_pipeline.sh'; s=open(p).read()…)
+  ⎿  syntax-ok
+     26:# the machine's power profile to performance first.
+     27:#
+     … +24 lines (ctrl+o to expand)
+  ⎿  Updated run_pipeline.sh +11 -9
+      25  # Zen 5 cores of this machine): on another machine, change or r
+          emove the taskset prefixes. For steady times, switch
+      26  # the machine's power profile to performance first.
+      27  #
+      28 -# Run from the repository root:   ./run_pipeline.sh     then   
+         -python3 plot_pipeline.py                                       
+      28 +# Run from the repository root:   ./build_tensor.sh   then   ./
+         +run_pipeline.sh   then   python3 plot_pipeline.py              
+      29  set -e
+      30 
+      31 
+      32 +# 0. Check that the compiled versions are built (./build_tensor
+         +.sh builds them) and stop if one is missing, before            
+      33 +#    anything is deleted. tensor-java and 2p-tensor-java need t
+         +heir jars; tensor-cpp needs the native jar and the             
+      34 +#    CPU library, tensor-cuda the CUDA library (both checks com
+         +mented out with their sections).                               
+      35 +test -f implementations/tensor-java/ChromHMM.jar || { echo "imp
+         +lementations/tensor-java/ChromHMM.jar missing: run ./build_tens
+         +or.sh"; exit 1; }                                              
+      36 +test -f implementations/2p-tensor-java/ChromHMM.jar || { echo "
+         +implementations/2p-tensor-java/ChromHMM.jar missing: run ./buil
+         +d_tensor.sh"; exit 1; }                                        
+      37 +# test -f implementations/tensor-native/build/ChromHMM.jar || {
+         + echo "implementations/tensor-native/build/ChromHMM.jar missing
+         +: run ./build_tensor.sh"; exit 1; }                            
+      38 +# test -f implementations/tensor-native/build/libtensorfb_cpu.s
+         +o || { echo "implementations/tensor-native/build/libtensorfb_cp
+         +u.so missing: run ./build_tensor.sh"; exit 1; }                
+      39 +# test -f implementations/tensor-native/build/libtensorfb_cuda.
+         +so || { echo "implementations/tensor-native/build/libtensorfb_c
+         +uda.so missing: install nvcc and run ./build_tensor.sh"; exit 1
+         +; }                                                            
+      40 +                                                               
+      41 +                                                               
+      42  # Remove the results of earlier runs.
+      43  rm -rf out
+      44 
+      45 
+      36 -# 0. Build the Java ChromHMM with the tensor forward-backward (
+         -implementations/tensor-java/ChromHMM.jar),                     
+      37 -#    needed by the tensor-java sections, and the one with forwa
+         -rd and backward on two threads                                 
+      38 -#    (implementations/2p-tensor-java/ChromHMM.jar), needed by t
+         -he 2p-tensor-java section. Not timed.                          
+      39 -implementations/tensor-java/build.sh                           
+      40 -implementations/2p-tensor-java/build.sh                        
+      41 -#    The Java ChromHMM calling the native tensor library and th
+         -e library's CPU backend (implementations/tensor-native/        
+      42 -#    build/), needed by the tensor-cpp section; add "cuda" for 
+         -the tensor-cuda section. Commented out with them.              
+      43 -# make -C implementations/tensor-native                        
+      46 
+      47 
+      48 
+
+  Did not run 1 call (ctrl+o to expand)
+  ⎿  $ cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+     p='run_pipeline.sh'; s=open(p).read()…
+  ⎿  Blocked by auto mode
+     │ Auto mode: [Destructive or Unwanted Actions]
+
+● Running the real pipeline to test this was blocked, which is fair. I'll test
+  the same script in an empty folder in the scratchpad instead:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The check works. The README still says the pipeline builds the jars, so I'll
+  update that:
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='README.md'; s=open(p).read()…)
+  ⎿  ## Build
+
+     Run from the repository root. `./build_tensor.sh` runs the three build
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated README.md +3 -3
+      55 
+      56  ## Build
+      57 
+      58 -Run from the repository root. `./build_tensor.sh` runs the thre
+         -e builds below in order. `run_pipeline.sh` builds `tensor-java`
+         - and `2p-tensor-java` itself (step 0); its                     
+      59 -`make` line for `tensor-native` is commented out, like the `ten
+         -sor-cpp` and `tensor-cuda` sections, until the native          
+      60 -kernels are written.                                           
+      58 +Run from the repository root. `./build_tensor.sh` runs the thre
+         +e builds below in order. Build before running the              
+      59 +pipeline: `run_pipeline.sh` does not build, it checks that the 
+         +jars are there and stops otherwise.                            
+      60 
+      61  ```bash
+      62  implementations/tensor-java/build.sh       # -> implementations
+          /tensor-java/ChromHMM.jar
+     ...
+      82  ## Run
+      83 
+      84  ```bash
+      85 +./build_tensor.sh                    # once, and after every ch
+         +ange to the Java or native code                                
+      86  ./run_pipeline.sh                    # comment out a section to
+           skip a version
+      87  python3 plot_pipeline.py             # times and speedups over
+          the original, with and without images;
+      88                                       # also checks each segment
+          ation against Java's
+
+● run_pipeline.sh no longer builds anything. Its step 0 now checks that the
+  compiled files exist and stops if one is missing.
+
+  The check
+  - It runs before rm -rf out, so a failed check leaves your previous results
+    intact.
+  - For tensor-java and 2p-tensor-java, it checks for each ChromHMM.jar. If one
+    is missing, the run stops with … missing: run ./build_tensor.sh and exit
+    code 1.
+  - The checks for the native jar, libtensorfb_cpu.so and libtensorfb_cuda.so
+    are written but commented out, together with the tensor-cpp and tensor-cuda
+    sections. Uncomment them when you enable those sections.
+  - The header now gives the order: ./build_tensor.sh, then ./run_pipeline.sh,
+    then python3 plot_pipeline.py.
+
+  Test. My attempt to test it on the real pipeline was blocked by the permission
+  system, and rightly so: it would have meant moving your jar and starting a
+  real run. Instead I ran the script in an empty folder in the scratchpad, with
+  only one of the two jars and a dummy out/. It stopped with
+  implementations/2p-tensor-java/ChromHMM.jar missing: run ./build_tensor.sh and
+  exit code 1, and the dummy out/ was not deleted.
+
+  README: the Build section now says to build before running the pipeline, and
+  the Run commands start with ./build_tensor.sh.
+
+  One thing to keep in mind: the check looks only at whether the files exist,
+  not whether they are up to date. After changing Java or C++ code, run
+  ./build_tensor.sh again before the pipeline.
+
+✻ Cooked for 41s · done 4:35 PM
+
+❯ Modify the run_pipeline in a way that I can say which chromosomes I want as a 
+  parameter, if I want all I will write "full" otherwise I have to write the    
+  numbers separated by a comma, or a range of numbers separated by a trattino   
+
+● This needs a variable, a loop and a condition in run_pipeline.sh, which until
+  now has been plain commands only. You're asking for a parameter, so I'll add
+  it, keeping that part short and commented. First, the header and how
+  input/cellmarkfiletable.txt is used:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='run_pipeline.sh'; s=open(p).read()…)
+  ⎿  syntax-ok
+     24
+     0
+  ⎿  Updated run_pipeline.sh +63 -27
+      14  #
+      15  # Input (the same for every version), in input/:
+      16  #   bam/                   the H3K4me3 BAM files of H1-hESC, on
+          e per chromosome (chr1-22, chrX, chrY)
+      17 -#   cellmarkfiletable.txt  which BAM file holds which mark of w
+         -hich cell (all one track: H1-hESC, H3K4me3)                    
+      17 +#   cellmarkfiletable.txt  which BAM file holds which mark of w
+         +hich cell (all one track: H1-hESC, H3K4me3); the               
+      18 +#                          rows of the chromosomes chosen by th
+         +e parameter go to out/cellmarkfiletable.txt                    
+      19  #   hg19.txt               the hg19 chromosome sizes (the BAM f
+          iles are aligned to hg19), from chromhmm/CHROMSIZES
+      20  #
+      21  # Every version uses the same settings: 200 bp bins, 8 states, 
+          random initialization (seed 999), no BED and no
+      22  # browser at the end of training. Without -p, training is Chrom
+          HMM's default incremental EM on one thread; with
+      22 -# -p 4 it is standard Baum-Welch with one chromosome per thread
+         - (24 chromosomes here), a slightly different model.            
+      23 +# -p 4 it is standard Baum-Welch with one chromosome per thread
+         + (the chromosomes chosen), a slightly different model.         
+      24  # 2p-tensor-java trains and segments on 2 threads (forward and 
+          backward pass at the same time) without -p.
+      25  # Each step runs on its own fast core (taskset: CPU 2, CPUs 2-3
+           for 2p-tensor-java, and CPUs 0-3 for -p 4; the four
+      26  # Zen 5 cores of this machine): on another machine, change or r
+          emove the taskset prefixes. For steady times, switch
+      27  # the machine's power profile to performance first.
+      28  #
+      28 -# Run from the repository root:   ./build_tensor.sh   then   ./
+         -run_pipeline.sh   then   python3 plot_pipeline.py              
+      29 +# The chromosomes are the one parameter:                       
+      30 +#   ./run_pipeline.sh full          every chromosome of input/c
+         +ellmarkfiletable.txt                                           
+      31 +#   ./run_pipeline.sh 19,21,22,Y    a list, separated by commas
+      32 +#   ./run_pipeline.sh 1-5           a range, with a dash; lists
+         + and ranges mix: 1-5,9,X                                       
+      33 +# The rows of the chosen chromosomes are copied to out/cellmark
+         +filetable.txt, which every version binarizes.                  
+      34 +#                                                              
+      35 +# Run from the repository root:   ./build_tensor.sh   then   ./
+         +run_pipeline.sh full   then   python3 plot_pipeline.py         
+      36  set -e
+      37 
+      38 
+      39 +# The chromosomes: "full", or the list with its ranges expanded
+         + (1-3,X -> 1 2 3 X). Stop on a missing parameter or            
+      40 +# on a chromosome that input/cellmarkfiletable.txt does not hav
+         +e, before anything is deleted.                                 
+      41 +if [ $# -ne 1 ]; then echo "usage: ./run_pipeline.sh full | 19,
+         +21,22 | 1-5 | 1-5,9,X"; exit 1; fi                             
+      42 +chromosomes=""                                                 
+      43 +if [ "$1" != "full" ]; then                                    
+      44 +    for part in ${1//,/ }; do                                  
+      45 +        case $part in                                          
+      46 +            *-*) chromosomes="$chromosomes $(seq -s ' ' ${part%
+         +-*} ${part#*-})" ;;                                            
+      47 +            *)   chromosomes="$chromosomes $part" ;;           
+      48 +        esac                                                   
+      49 +    done                                                       
+      50 +    for chromosome in $chromosomes; do                         
+     … +221 lines (ctrl+o to expand)
+
+● Now the plotter, so its input lines describe this run's chromosomes rather
+  than all of input/:
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; sed -n 110,116p plot_pipeline.py;
+      python3 - <<'EOF'
+      p='plot_pipeline.py'; s=open(p).read()…)
+  ⎿  def describeInput():
+         # two lines on the input: mark and cell names, chromosomes and bin
+     s; which alignment each chromosome comes from
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated plot_pipeline.py +5 -1
+      111 
+      112  def describeInput():
+      113      # two lines on the input: mark and cell names, chromosomes
+            and bins; which alignment each chromosome comes from
+      114 -    with open(os.path.join(INPUT, 'cellmarkfiletable.txt')) as
+          - f:                                                           
+      114 +    # the table of the last run (only its chromosomes, see run
+          +_pipeline.sh), or the whole input before any run              
+      115 +    sztable = os.path.join(OUT, 'cellmarkfiletable.txt')      
+      116 +    if not os.path.exists(sztable):                           
+      117 +        sztable = os.path.join(INPUT, 'cellmarkfiletable.txt')
+      118 +    with open(sztable) as f:                                  
+      119          table = [szline.rstrip('\n').split('\t') for szline in
+            f if szline.strip()]
+      120      sources = {}
+      121      for szcell, szmark, szbam in table:
+
+● Now a test of the parameter parsing in the scratchpad, on the part of the
+  script up to the first version, with your real input/cellmarkfiletable.txt:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All cases behave as intended. Two cosmetic fixes: natural order (chr2 before
+  chr10), and printing chromosome names instead of the full BAM file names.
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='run_pipeline.sh'; s=open(p).read()…)
+  ⎿  syntax-ok
+     --- chromosomes: chr1 chr2 chr3 chr4 chr5 chr6 chr7 chr8 chr9 chr10 ch
+     r11 chr12 chr13 chr14 chr15 chr16 chr17 chr18 chr19 chr20 chr21 chr22
+     … +3 lines (ctrl+o to expand)
+  ⎿  Shell cwd was reset to /home/lor3ny/dev/fast-genseg-hmm
+  ⎿  Updated run_pipeline.sh +2 -2
+      72  if [ "$1" = "full" ]; then
+      73      cp input/cellmarkfiletable.txt out/cellmarkfiletable.txt
+      74  else
+      75 -    for chromosome in $(echo $chromosomes | tr ' ' '\n' | sort 
+         --u); do                                                        
+      75 +    for chromosome in $(echo $chromosomes | tr ' ' '\n' | sort 
+         +-u -V); do                                                     
+      76          grep "chr$chromosome\.bam$" input/cellmarkfiletable.txt
+           >> out/cellmarkfiletable.txt
+      77      done
+      78  fi
+      79 -echo "--- chromosomes: $(cut -f3 out/cellmarkfiletable.txt | tr
+         - '\n' ' ')"                                                    
+      79 +echo "--- chromosomes: $(cut -f3 out/cellmarkfiletable.txt | se
+         +d 's/.*\(chr[^.]*\)\.bam$/\1/' | tr '\n' ' ')"                 
+      80 
+      81 
+      82 
+  ⎿  Updated README.md +2 -1
+      83 
+      84  ```bash
+      85  ./build_tensor.sh                    # once, and after every ch
+          ange to the Java or native code
+      86 -./run_pipeline.sh                    # comment out a section to
+         - skip a version                                                
+      86 +./run_pipeline.sh full               # every chromosome; or a l
+         +ist and ranges: 19,21,22,Y  1-5  1-5,9,X                       
+      87 +                                     # comment out a section to
+         + skip a version                                                
+      88  python3 plot_pipeline.py             # times and speedups over
+          the original, with and without images;
+      89                                       # also checks each segment
+          ation against Java's
+      90  python3 -m pytest implementations/tensor/test_ChromHMM.py
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● run_pipeline.sh now takes the chromosomes as its one parameter:
+
+  ./run_pipeline.sh full          # every chromosome
+  ./run_pipeline.sh 19,21,22,Y    # a list, separated by commas
+  ./run_pipeline.sh 1-5           # a range, with a dash
+  ./run_pipeline.sh 1-5,9,X       # lists and ranges together
+
+  How it works
+  - A short commented block at the top reads the parameter and expands ranges:
+    1-3,X becomes 1 2 3 X. The rest of the script is unchanged, plain commands.
+  - Before anything is deleted, it stops with a message if the parameter is
+    missing (usage: …) or if a chromosome isn't in input/cellmarkfiletable.txt
+    (e.g. chromosome 23 is not in input/cellmarkfiletable.txt).
+  - After rm -rf out, it writes out/cellmarkfiletable.txt with the rows of the
+    chosen chromosomes:
+    - each chromosome once, even if you name it twice;
+    - in natural order (chr2 before chr10);
+    - for full, a copy of the whole input table.
+  - It prints the chromosomes of the run, e.g. --- chromosomes: chr3 chr21 chrX.
+  - All 24 BinarizeBam calls (every version, with and without images) now read
+    out/cellmarkfiletable.txt. The training and segmentation steps then use only
+    those chromosomes, since they read the binary files.
+
+  Plotter: the input lines above the plot now come from
+  out/cellmarkfiletable.txt, so they name only the chromosomes of the last run.
+  Before any run, they fall back to the full input table.
+
+  Tested on a scratch copy of the script's top part, with your real table:
+
+  ┌────────────┬─────────────────────────────────────────────────────────────┐
+  │ Parameter  │                           Result                            │
+  ├────────────┼─────────────────────────────────────────────────────────────┤
+  │ none       │ usage message, exit 1                                       │
+  ├────────────┼─────────────────────────────────────────────────────────────┤
+  │ full       │ 24 rows                                                     │
+  ├────────────┼─────────────────────────────────────────────────────────────┤
+  │ 19,21,22,Y │ 4 rows                                                      │
+  ├────────────┼─────────────────────────────────────────────────────────────┤
+  │ 1-5        │ 5 rows                                                      │
+  ├────────────┼─────────────────────────────────────────────────────────────┤
+  │ 1-3,9,X,2  │ 5 rows; the second 2 is dropped                             │
+  ├────────────┼─────────────────────────────────────────────────────────────┤
+  │ 1-22       │ 22 rows, chr1…chr22 in order                                │
+  ├────────────┼─────────────────────────────────────────────────────────────┤
+  │ 23, 1,Z    │ stops with "not in input/cellmarkfiletable.txt", exit 1;    │
+  │            │ the previous out/ is left as it was                         │
+  └────────────┴─────────────────────────────────────────────────────────────┘
+
+  I updated the README's Run section. I also added a note to the memory saying
+  this parameter block is the one exception, requested by you, to keeping the
+  pipeline as plain commands.
+
+✻ Baked for 1m 5s · done 4:37 PM
+
+※ recap: We're benchmarking tensor-accelerated ChromHMM versions, and run_pipeline.sh now takes the chromosomes as a parameter (full, a list or a range). Next, run ./build_tensor.sh and then ./run_pipeline.sh full. (turn off recaps in /config)
+
+❯ Write the tensor C++ version.                                                 
+
+  Read 1 file (ctrl+o to expand)
+● I'm porting the estep kernel to C++ operation for operation so it matches
+  tensor-java exactly. That means accumulating sums in place, as Java does, and
+  turning off fused multiply-add with -ffp-contract=off. · summary
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm/implementations/tensor-native;
+      python3 - <<'EOF'
+      p='include/tensorfb.h'; s=open(p).read()…)
+  ⎿  java/edu/mit/compbio/ChromHMM/TensorNative.java:176:                Sy
+     stem.arraycopy(gammaobservedsum, nc * numstates, gammaObservedSum[nc],
+      0, numstates);
+     … +10 lines (ctrl+o to expand)
+  ⎿  Updated implementations/tensor-native/include/tensorfb.h +5 -4
+      13   * results must match it up to rounding.
+      14   *
+      15   * Arrays are flat, row-major, and belong to the caller (the Ja
+          va heap arrays themselves: do not keep pointers
+      16 - * after the call returns). Inputs are const. Outputs are overw
+         -ritten, not added to: the caller adds them up over             
+      17 - * the chromosomes. An output pointer may be NULL when the call
+         -er does not need it.                                           
+      16 + * after the call returns). Inputs are const. gammaobservedsum 
+         +and sxi are running totals over the chromosomes: the           
+      17 + * kernel adds to them, bin by bin as the Java kernel does, so 
+         +that the sums are taken in the same order. The other           
+      18 + * outputs are overwritten. An output pointer may be NULL when 
+         +the caller does not need it.                                   
+      19   */
+      20  #ifndef TENSORFB_H
+      21  #define TENSORFB_H
+     ...
+      46   *   probinit[numstates]                      initial probabili
+          ties
+      47   *   transitionprobs[numstates * numstates]   transitionprobs[i
+           * numstates + j] = P(j | i)
+      48   *
+      48 - *   gammaobservedsum[numcombo * numstates]   out: sum of the p
+         -osteriors of the bins showing each combination                 
+      49 - *   sxi[numstates * numstates]               out: expected tra
+         -nsitions i -> j                                                
+      49 + *   gammaobservedsum[numcombo * numstates]   in/out: adds the 
+         +posteriors of the bins showing each combination                
+      50 + *   sxi[numstates * numstates]               in/out: adds the 
+         +expected transitions i -> j                                    
+      51   *   gamma0[numstates]                        out: posteriors o
+          f bin 0
+      52   *   gamma[numtime * numstates]               out: posteriors o
+          f every bin (MakeSegmentation only)
+      53   *   loglike[1]                               out: log-likeliho
+          od of the chromosome
+  ⎿  Updated implementations/tensor-native/java/edu/mit/compbio/ChromHMM/Te
+     nsorNative.java +15 -12
+      19   * caller runs the Java kernel. A message on stderr says which
+          one runs.
+      20   *
+      21   * The int[] and double[] arrays are passed as they are, withou
+          t copies (Linker.Option.critical with heap access);
+      22 - * only the double[][] arrays are flattened into per-thread buf
+         -fers, and the outputs added or copied back.                    
+      22 + * only the double[][] arrays are flattened into per-thread buf
+         +fers and copied back. The running totals                       
+      23 + * gammaObservedSum and sxi go in with their current values and
+         + the kernel adds to them, as the Java kernel does.             
+      24   */
+      25  final class TensorNative
+      26  {
+     ...
+      88 
+      89      /**
+      90       * TensorForwardBackward.estep in the native library: true
+          with the log-likelihood in dloglike[0] and the
+      90 -     * outputs added or written as the Java kernel does, false 
+         -if the caller has to run the Java kernel.                      
+      91 +     * outputs added to or written as the Java kernel does, fal
+         +se if the caller has to run the Java kernel.                   
+      92       */
+      93      static boolean estep(int[] obs, TensorForwardBackward.Runs 
+          runs, double[][] emissionproducts, double[] probinit,
+      94                           double[][] transitionprobs, double[][]
+           gammaObservedSum, double[][] sxi, double[] gamma0,
+     ...
+      114          {
+      115              System.arraycopy(transitionprobs[ni], 0, buffers.t
+           ransitionprobs, ni * numstates, numstates);
+      116          }
+      116 -        // outputs that are double[][] here: flat buffers, add
+          -ed or copied back below                                       
+      117 +        // outputs that are double[][] here: flat buffers, cop
+          +ied back below; the running totals go in with their values    
+      118          double[] gammaobservedsum = null;
+      119          if (gammaObservedSum != null)
+      120          {
+      121              gammaobservedsum = buffers.gammaobservedsum = grow
+           (buffers.gammaobservedsum, numcombo * numstates);
+      122 +            for (int nc = 0; nc < numcombo; nc++)             
+      123 +            {                                                 
+      124 +                System.arraycopy(gammaObservedSum[nc], 0, gamm
+          +aobservedsum, nc * numstates, numstates);                     
+      125 +            }                                                 
+      126          }
+      127          double[] sxiflat = null;
+      128          if (sxi != null)
+      129          {
+      130              sxiflat = buffers.sxi = grow(buffers.sxi, numstate
+           s * numstates);
+      131 +            for (int ni = 0; ni < numstates; ni++)            
+      132 +            {                                                 
+      133 +                System.arraycopy(sxi[ni], 0, sxiflat, ni * num
+          +states, numstates);                                           
+      134 +            }                                                 
+      135          }
+     … +30 lines (ctrl+o to expand)
+  ⎿  Updated implementations/tensor-native/Makefile +3 -2
+      19  ROOT      = ../..
+      20  TENSORJAVA = $(ROOT)/implementations/tensor-java/edu/mit/compbi
+          o/ChromHMM
+      21 
+      22 -# C++ (CPU backend)                                            
+      22 +# C++ (CPU backend). -ffp-contract=off: no fused multiply-add, 
+         +as in Java and in numba without fastmath, so that the          
+      23 +# arithmetic is that of tensor-java operation for operation; th
+         +e loops are still vectorised (-O3 -march=native).              
+      24  CXX       = g++
+      24 -CXXFLAGS  = -O3 -march=native -std=c++17 -fPIC -Wall -Wextra -I
+         -include                                                        
+      25 +CXXFLAGS  = -O3 -march=native -ffp-contract=off -std=c++17 -fPI
+         +C -Wall -Wextra -Iinclude                                      
+      26 
+      27  # CUDA (GPU backend); -arch=native compiles for the GPU of this
+           machine
+      28  NVCC      = nvcc
+
+● Now the kernel itself:
+
+● Write(implementations/tensor-native/src/cpu/tensorfb.cpp)
+  ⎿  Added 353 lines, removed 6 lines
+       1  // libtensorfb, CPU backend (C++): the tensor forward-backward 
+          of include/tensorfb.h.
+       2 -// Not written yet: tfb_estep returns TFB_NOT_IMPLEMENTED, so t
+         -he Java ChromHMM runs its own kernel.                          
+       2 +//                                                             
+       3 +// A port of TensorForwardBackward.estep of implementations/ten
+         +sor-java, operation for operation, so that the results         
+       4 +// are those of tensor-java (and of tensor-numba). See that fil
+         +e for the method:                                              
+       5 +//   Brick[o][d] = M[o]^(d+1) / scale, M[o] = A diag(b_o), buil
+         +t once per call for the combinations that have runs            
+       6 +//   forward pass   alpha only at the run boundaries, one vecto
+         +r-matrix product per run                                       
+       7 +//   backward pass  alpha and beta inside each run with two Bri
+         +ck updates, then the posteriors, their sums per                
+       8 +//                  combination and the expected transitions of
+         + the run's bins                                                
+       9 +// The arrays are flat, as in the Java kernel: forward[i][k * N
+         + + j] = backward[j][k * N + i] = P[k][i][j], so that           
+      10 +// every Brick update is N axpy loops over K * N contiguous val
+         +ues. Unlike HotSpot, GCC vectorises those loops and the        
+      11 +// N x N update of the expected transitions (-O3 -march=native)
+         +; -ffp-contract=off keeps the arithmetic of Java (no           
+      12 +// fused multiply-add). Buffers are kept per thread (thread_loc
+         +al) from one call to the next, so the -p threads of            
+      13 +// ChromHMM each have their own.                               
+      14 
+      15  #include "tensorfb.h"
+      16 
+      17 +#include <algorithm>                                           
+      18 +#include <cmath>                                               
+      19 +#include <cstddef>                                             
+      20 +#include <cstring>                                             
+      21 +#include <vector>                                              
+      22 +                                                               
+      23 +namespace                                                      
+      24 +{                                                              
+      25 +                                                               
+      26 +/** Buffers kept by one thread from one call to the next (the W
+         +ork of the Java kernel). */                                    
+      27 +struct Work                                                    
+      28 +{                                                              
+      29 +    std::vector<int32_t> nmaxpower, poweroffset;               
+      30 +    std::vector<double> forward, backward, lognorm, muinv, alph
+         +astart, u, v, m, p, q, srun;                                   
+      31 +};                                                             
+      32 +                                                               
+      33 +thread_local Work work;                                        
+      34 +                                                               
+      35 +template <typename T>                                          
+      36 +T *grow(std::vector<T> &array, std::size_t nsize)              
+      37 +{                                                              
+      38 +    if (array.size() < nsize)                                  
+      39 +    {                                                          
+      40 +        array.resize(nsize);                                   
+      41 +    }                                                          
+      42 +    return array.data();                                       
+      43 +}                                                              
+      44 +                                                               
+      45 +/** The posterior of state ns at bin nt: added to its combinati
+         +on's sum, kept for bin 0, written to gamma. */                 
+      46 +inline void store(double dgamma, int32_t nt, int32_t ns, int32_
+         +t numstates, const int32_t *obs,                               
+      47 +                  double *gammaobservedsum, double *gamma0, dou
+         +ble *gamma)                                                    
+      48 +{                                                              
+      49 +    if (gammaobservedsum != nullptr)                           
+      50 +    {                                                          
+      51 +        gammaobservedsum[(std::size_t) obs[nt] * numstates + ns
+         +] += dgamma;                                                   
+      52 +    }                                                          
+      53 +    if ((nt == 0) && (gamma0 != nullptr))                      
+      54 +    {                                                          
+      55 +        gamma0[ns] = dgamma;                                   
+      56 +    }                                                          
+      57 +    if (gamma != nullptr)                                      
+      58 +    {                                                          
+      59 +        gamma[(std::size_t) nt * numstates + ns] = dgamma;     
+      60 +    }                                                          
+      61 +}                                                              
+      62 +                                                               
+      63 +}  // namespace                                                
+      64 +                                                               
+      65  extern "C" const char *tfb_backend(void)
+      66  {
+      67      return "cpu";
+     ...
+       73                           const double *emissionproducts, const
+            double *probinit, const double *transitionprobs,
+       74                           double *gammaobservedsum, double *sxi
+           , double *gamma0, double *gamma, double *loglike)
+       75  {
+       17 -    (void) numtime; (void) obs; (void) numruns; (void) runcomb
+          -o; (void) runfirst; (void) runlength;                         
+       18 -    (void) numstates; (void) numcombo; (void) emissionproducts
+          -; (void) probinit; (void) transitionprobs;                    
+       19 -    (void) gammaobservedsum; (void) sxi; (void) gamma0; (void)
+          - gamma; (void) loglike;                                       
+       76 +    const int32_t N = numstates;                              
+       77 +    const int32_t NN = N * N;                                 
+       78 
+       21 -    // TODO: Brick construction, forward pass over the runs, b
+          -ackward pass with posteriors and expected transitions         
+       22 -    return TFB_NOT_IMPLEMENTED;                               
+       79 +    //* Brick construction, for the combinations that have run
+          +s, up to the longest run of each                              
+       80 +    int32_t *nmaxpower = grow(work.nmaxpower, numcombo);      
+       81 +    int32_t *poweroffset = grow(work.poweroffset, numcombo);  
+       82 +    std::fill(nmaxpower, nmaxpower + numcombo, 0);            
+       83 +    int32_t nmaxlength = 0;                                   
+       84 +    for (int32_t nrun = 0; nrun < numruns; nrun++)            
+       85 +    {                                                         
+       86 +        nmaxpower[runcombo[nrun]] = std::max(nmaxpower[runcomb
+          +o[nrun]], runlength[nrun]);                                   
+       87 +        nmaxlength = std::max(nmaxlength, runlength[nrun]);   
+       88 +    }                                                         
+       89 +    int32_t npowers = 0;                                      
+       90 +    for (int32_t ncombo = 0; ncombo < numcombo; ncombo++)     
+       91 +    {                                                         
+       92 +        poweroffset[ncombo] = npowers;                        
+       93 +        npowers += nmaxpower[ncombo];                         
+       94 +    }                                                         
+       95 +    const std::size_t nrowlength = (std::size_t) npowers * N; 
+       96 +    double *__restrict forward = grow(work.forward, N * nrowle
+          +ngth);                                                        
+       97 +    double *__restrict backward = grow(work.backward, N * nrow
+          +length);                                                      
+       98 +    double *__restrict lognorm = grow(work.lognorm, npowers); 
+       99 +    double *__restrict muinv = grow(work.muinv, npowers);     
+      100 +    double *__restrict m = grow(work.m, NN);                  
+      101 +    double *__restrict p = grow(work.p, NN);                  
+      102 +    double *__restrict q = grow(work.q, NN);                  
+      103 +                                                              
+      104 +    for (int32_t ncombo = 0; ncombo < numcombo; ncombo++)     
+      105 +    {                                                         
+      106 +        if (nmaxpower[ncombo] == 0)                           
+      107 +        {                                                     
+      108 +            continue;                                         
+      109 +        }                                                     
+      110 +        const double *emissionproducts_ncombo = emissionproduc
+          +ts + (std::size_t) ncombo * N;                                
+      111 +        for (int32_t ni = 0; ni < N; ni++)                    
+      112 +        {                                                     
+      113 +            for (int32_t nj = 0; nj < N; nj++)                
+      114 +            {                                                 
+      115 +                m[ni * N + nj] = transitionprobs[ni * N + nj] 
+          +* emissionproducts_ncombo[nj];                                
+      116 +            }                                                 
+      117 +        }                                                     
+      118 +        for (int32_t nd = 0; nd < nmaxpower[ncombo]; nd++)    
+      119 +        {                                                     
+      120 +            const int32_t nk = poweroffset[ncombo] + nd;      
+      121 +            // q = P[d - 1] M, and q = M for d = 0            
+      122 +            if (nd == 0)                                      
+      123 +            {                                                 
+      124 +                std::memcpy(q, m, NN * sizeof(double));       
+      125 +            }                                                 
+      126 +            else                                              
+      127 +            {                                                 
+      128 +                for (int32_t ni = 0; ni < N; ni++)            
+      129 +                {                                             
+      130 +                    for (int32_t nj = 0; nj < N; nj++)        
+      131 +                    {                                         
+      132 +                        double dsum = 0;                      
+      133 +                        for (int32_t nl = 0; nl < N; nl++)    
+      134 +                        {                                     
+      135 +                            dsum += p[ni * N + nl] * m[nl * N 
+          ++ nj];                                                        
+      136 +                        }                                     
+      137 +                        q[ni * N + nj] = dsum;                
+      138 +                    }                                         
+      139 +                }                                             
+      140 +            }                                                 
+      141 +            double dmax = q[0];                               
+      142 +            for (int32_t nij = 1; nij < NN; nij++)            
+      143 +            {                                                 
+      144 +                dmax = std::max(dmax, q[nij]);                
+      145 +            }                                                 
+      146 +            muinv[nk] = 1.0 / dmax;                           
+      147 +            lognorm[nk] = std::log(dmax) + ((nd > 0) ? lognorm
+          +[nk - 1] : 0.0);                                              
+      148 +            for (int32_t ni = 0; ni < N; ni++)                
+      149 +            {                                                 
+      150 +                for (int32_t nj = 0; nj < N; nj++)            
+      151 +                {                                             
+      152 +                    const double dval = q[ni * N + nj] / dmax;
+      153 +                    p[ni * N + nj] = dval;                    
+      154 +                    forward[ni * nrowlength + (std::size_t) nk
+          + * N + nj] = dval;                                            
+      155 +                    backward[nj * nrowlength + (std::size_t) n
+          +k * N + ni] = dval;                                           
+      156 +                }                                             
+      157 +            }                                                 
+      158 +        }                                                     
+      159 +    }                                                         
+      160 +                                                              
+      161 +    //* Forward pass over the runs: alphastart[r] = alpha at t
+          +he bin before run r, alphastart[R] = alpha at the last        
+      162 +    //* bin, each summing to 1                                
+      163 +    double *__restrict alphastart = grow(work.alphastart, ((st
+          +d::size_t) numruns + 1) * N);                                 
+      164 +    const double *emissionproducts_first = emissionproducts + 
+          +(std::size_t) obs[0] * N;                                     
+      165 +    double dsum = 0;                                          
+      166 +    for (int32_t nj = 0; nj < N; nj++)                        
+      167 +    {                                                         
+      168 +        alphastart[nj] = probinit[nj] * emissionproducts_first
+          +[nj];                                                         
+      169 +        dsum += alphastart[nj];                               
+      170 +    }                                                         
+      171 +    for (int32_t nj = 0; nj < N; nj++)                        
+      172 +    {                                                         
+      173 +        alphastart[nj] /= dsum;                               
+      174 +    }                                                         
+      175 +    double dloglike = std::log(dsum);                         
+      176 +                                                              
+      177 +    for (int32_t nrun = 0; nrun < numruns; nrun++)            
+      178 +    {                                                         
+      179 +        // alpha at the last bin of the run = alpha before the
+          + run times P[K - 1], the run's last power                     
+      180 +        const std::size_t nk = (std::size_t) poweroffset[runco
+          +mbo[nrun]] + runlength[nrun] - 1;                             
+      181 +        const std::size_t nin = (std::size_t) nrun * N, nout =
+          + nin + N;                                                     
+      182 +        dsum = 0;                                             
+      183 +        for (int32_t nj = 0; nj < N; nj++)                    
+      184 +        {                                                     
+      185 +            double dval = 0;                                  
+      186 +            for (int32_t ni = 0; ni < N; ni++)                
+      187 +            {                                                 
+      188 +                dval += alphastart[nin + ni] * forward[ni * nr
+          +owlength + nk * N + nj];                                      
+      189 +            }                                                 
+      190 +            alphastart[nout + nj] = dval;                     
+      191 +            dsum += dval;                                     
+      192 +        }                                                     
+      193 +        for (int32_t nj = 0; nj < N; nj++)                    
+      194 +        {                                                     
+      195 +            alphastart[nout + nj] /= dsum;                    
+      196 +        }                                                     
+      197 +        dloglike += lognorm[nk] + std::log(dsum);             
+      198 +    }                                                         
+      199 +                                                              
+      200 +    //* Backward pass over the runs, last to first            
+      201 +    double *__restrict u = grow(work.u, (std::size_t) std::max
+          +(nmaxlength, 1) * N);  // u[m] ~ alpha at bin nfirst - 1 + m  
+      202 +    double *__restrict v = grow(work.v, ((std::size_t) nmaxlen
+          +gth + 1) * N);         // v[0] = beta at nlast, v[d + 1] = P[d
+          +] v[0]                                                        
+      203 +    double *__restrict srun = grow(work.srun, NN);            
+      204 +                                                              
+      205 +    // last bin: beta = 1/N, so the posterior is alpha        
+      206 +    int32_t nt = numtime - 1;                                 
+      207 +    for (int32_t nj = 0; nj < N; nj++)                        
+      208 +    {                                                         
+      209 +        v[nj] = 1.0 / N;                                      
+      210 +    }                                                         
+      211 +    double ddenom = 0;                                        
+      212 +    for (int32_t ni = 0; ni < N; ni++)                        
+      213 +    {                                                         
+      214 +        ddenom += alphastart[(std::size_t) numruns * N + ni] *
+          + v[ni];                                                       
+      215 +    }                                                         
+      216 +    for (int32_t ni = 0; ni < N; ni++)                        
+      217 +    {                                                         
+      218 +        double dgamma = alphastart[(std::size_t) numruns * N +
+          + ni] * v[ni];                                                 
+      219 +        if (ddenom > 0)                                       
+      220 +        {                                                     
+      221 +            dgamma /= ddenom;                                 
+      222 +        }                                                     
+      223 +        store(dgamma, nt, ni, N, obs, gammaobservedsum, gamma0
+          +, gamma);                                                     
+      224 +    }                                                         
+      225 +                                                              
+      226 +    for (int32_t nrun = numruns - 1; nrun >= 0; nrun--)       
+      227 +    {                                                         
+      228 +        const int32_t ncombo = runcombo[nrun];                
+      229 +        const int32_t nk = poweroffset[ncombo];               
+      230 +        const int32_t nfirst = runfirst[nrun];                
+      231 +        const int32_t nlength = runlength[nrun];              
+      232 +        const int32_t nsize = nlength * N;                    
+      233 +        const std::size_t nbase = (std::size_t) nk * N;       
+      234 +                                                              
+      235 +        // Brick update, sum over i: u[d + 1] = u[0] P[nk + d]
+          + for d < K - 1 (alpha at bins nfirst..nlast - 1)              
+      236 +        std::memcpy(u, alphastart + (std::size_t) nrun * N, N 
+          +* sizeof(double));                                            
+      237 +        for (int32_t ni = 0; ni < N; ni++)                    
+      238 +        {                                                     
+      239 +            const double dalpha = u[ni];                      
+      240 +            const double *__restrict row = forward + ni * nrow
+          +length + nbase;                                               
+      241 +            double *__restrict out = u + N;                   
+      242 +            if (ni == 0)                                      
+      243 +            {                                                 
+      244 +                for (int32_t n = 0; n < nsize - N; n++)       
+      245 +                {                                             
+      246 +                    out[n] = dalpha * row[n];                 
+      247 +                }                                             
+      248 +            }                                                 
+      249 +            else                                              
+      250 +            {                                                 
+      251 +                for (int32_t n = 0; n < nsize - N; n++)       
+      252 +                {                                             
+      253 +                    out[n] += dalpha * row[n];                
+      254 +                }                                             
+      255 +            }                                                 
+      256 +        }                                                     
+      257 +        // Brick update, sum over j: v[d + 1] = P[nk + d] v[0]
+          + for d < K (beta at bins nlast - 1..nfirst - 1)               
+      258 +        for (int32_t nj = 0; nj < N; nj++)                    
+      259 +        {                                                     
+      260 +            const double dbeta = v[nj];                       
+      261 +            const double *__restrict row = backward + nj * nro
+          +wlength + nbase;                                              
+      262 +            double *__restrict out = v + N;                   
+      263 +            if (nj == 0)                                      
+      264 +            {                                                 
+      265 +                for (int32_t n = 0; n < nsize; n++)           
+      266 +                {                                             
+      267 +                    out[n] = dbeta * row[n];                  
+      268 +                }                                             
+      269 +            }                                                 
+      270 +            else                                              
+      271 +            {                                                 
+      272 +                for (int32_t n = 0; n < nsize; n++)           
+      273 +                {                                             
+      274 +                    out[n] += dbeta * row[n];                 
+      275 +                }                                             
+      276 +            }                                                 
+      277 +        }                                                     
+      278 +                                                              
+      279 +        // bin nt = nlast - 1 - d: alpha ~ u[K - 1 - d], beta 
+          +~ v[d + 1], beta at nt + 1 ~ v[d]                             
+      280 +        if (sxi != nullptr)                                   
+      281 +        {                                                     
+      282 +            std::fill(srun, srun + NN, 0.0);                  
+      283 +        }                                                     
+      284 +        for (int32_t nd = 0; nd < nlength; nd++)              
+      285 +        {                                                     
+      286 +            const int32_t nm = nlength - 1 - nd;              
+      287 +            nt = nfirst - 1 + nm;                             
+      288 +            const double *__restrict ut = u + (std::size_t) nm
+          + * N;                                                         
+      289 +            const double *__restrict vt = v + (std::size_t) (n
+          +d + 1) * N;                                                   
+      290 +            ddenom = 0;                                       
+      291 +            for (int32_t ni = 0; ni < N; ni++)                
+      292 +            {                                                 
+      293 +                ddenom += ut[ni] * vt[ni];                    
+      294 +            }                                                 
+      295 +            if (ddenom > 0)                                   
+      296 +            {                                                 
+      297 +                const double dinv = 1.0 / ddenom;             
+      298 +                double *gammaobservedsum_nt = (gammaobservedsu
+          +m == nullptr) ? nullptr                                       
+      299 +                                              : gammaobserveds
+          +um + (std::size_t) obs[nt] * N;                               
+      300 +                double *gamma_nt = (gamma == nullptr) ? nullpt
+          +r : gamma + (std::size_t) nt * N;                             
+      301 +                for (int32_t ni = 0; ni < N; ni++)            
+      302 +                {                                             
+      303 +                    const double dgamma = ut[ni] * vt[ni] * di
+          +nv;                                                           
+      304 +                    if (gammaobservedsum_nt != nullptr)       
+      305 +                    {                                         
+      306 +                        gammaobservedsum_nt[ni] += dgamma;    
+      307 +                    }                                         
+      308 +                    if (gamma_nt != nullptr)                  
+      309 +                    {                                         
+      310 +                        gamma_nt[ni] = dgamma;                
+      311 +                    }                                         
+      312 +                }                                             
+      313 +                if ((nt == 0) && (gamma0 != nullptr))         
+      314 +                {                                             
+      315 +                    for (int32_t ni = 0; ni < N; ni++)        
+      316 +                    {                                         
+      317 +                        gamma0[ni] = ut[ni] * vt[ni] * dinv;  
+      318 +                    }                                         
+      319 +                }                                             
+      320 +                if (sxi != nullptr)                           
+      321 +                {                                             
+      322 +                    // xi[nt] = A * outer(u, b_o * v[d]) / (mu
+          +[d] * ddenom); A and b_o are applied once per run             
+      323 +                    const double dscale = dinv * muinv[nk + nd
+          +];                                                            
+      324 +                    const double *__restrict vnext = v + (std:
+          +:size_t) nd * N;                                              
+      325 +                    for (int32_t ni = 0; ni < N; ni++)        
+      326 +                    {                                         
+      327 +                        const double da = ut[ni] * dscale;    
+      328 +                        double *__restrict srow = srun + ni * 
+          +N;                                                            
+      329 +                        for (int32_t nj = 0; nj < N; nj++)    
+      330 +                        {                                     
+      331 +                            srow[nj] += da * vnext[nj];       
+      332 +                        }                                     
+      333 +                    }                                         
+      334 +                }                                             
+      335 +            }                                                 
+      336 +            else                                              
+      337 +            {                                                 
+      338 +                for (int32_t ni = 0; ni < N; ni++)            
+      339 +                {                                             
+      340 +                    store(0.0, nt, ni, N, obs, nullptr, gamma0
+          +, gamma);                                                     
+      341 +                }                                             
+      342 +            }                                                 
+      343 +        }                                                     
+      344 +        if (sxi != nullptr)                                   
+      345 +        {                                                     
+      346 +            const double *emissionproducts_ncombo = emissionpr
+          +oducts + (std::size_t) ncombo * N;                            
+      347 +            for (int32_t ni = 0; ni < N; ni++)                
+      348 +            {                                                 
+      349 +                for (int32_t nj = 0; nj < N; nj++)            
+      350 +                {                                             
+      351 +                    sxi[ni * N + nj] += transitionprobs[ni * N
+          + + nj] * srun[ni * N + nj] * emissionproducts_ncombo[nj];     
+      352 +                }                                             
+      353 +            }                                                 
+      354 +        }                                                     
+      355 +                                                              
+      356 +        // beta at bin nfirst - 1, scaled to sum 1, is beta at
+          + the last bin of the previous run                             
+      357 +        dsum = 0;                                             
+      358 +        for (int32_t nj = 0; nj < N; nj++)                    
+      359 +        {                                                     
+      360 +            dsum += v[nsize + nj];                            
+      361 +        }                                                     
+      362 +        for (int32_t nj = 0; nj < N; nj++)                    
+      363 +        {                                                     
+      364 +            v[nj] = v[nsize + nj] / dsum;                     
+      365 +        }                                                     
+      366 +    }                                                         
+      367 +                                                              
+      368 +    *loglike = dloglike;                                      
+      369 +    return TFB_OK;                                            
+      370  }
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Byte-identical, but 0.25 s is suspiciously fast for a whole training, and the
+  logs show only iteration 1. Let me look at the full log:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Chr21 alone converges in 14 iterations, so this isn't a bug; both kernels
+  match exactly, with the C++ version faster per iteration. I'm now running the
+  full genome for 200 iterations on CPU 2 using the binary files from your last
+  run. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Those numbers can't be a whole-genome run: 0.42 s, 14 iterations, the chr21
+  log-likelihood. Let me check what out/ currently holds:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● You ran ./run_pipeline.sh 21 at 16:45, so out/ now holds only chr21. I'll
+  binarize the whole genome into the scratchpad (about 5 s) and train on that,
+  against tensor-java, both on CPU 2:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The C++ model matches tensor-java's output byte for byte, and training runs
+  2.9× faster (83.6 s versus 244.3 s). Next I'll test the per-thread buffers by
+  running ChromHMM's threads against the kernel concurrently. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All hot loops are now vectorized with AVX-512, covering the Brick and ξ
+  updates. Next I'm enabling the tensor-cpp section and its build checks in the
+  pipeline. · summary
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      import re…)
+  ⎿  syntax-ok
+     echo "--- chromosomes: $(cut -f3 out/cellmarkfiletable.txt | sed 's/.*
+     \(chr[^.]*\)\.bam$/\1/' | tr '\n' ' ')"
+     … +22 lines (ctrl+o to expand)
+  ⎿  Updated run_pipeline.sh +27 -27
+      54 
+      55 
+      56  # 0. Check that the compiled versions are built (./build_tensor
+          .sh builds them) and stop if one is missing, before
+      57 -#    anything is deleted. tensor-java and 2p-tensor-java need t
+         -heir jars; tensor-cpp needs the native jar and the             
+      58 -#    CPU library, tensor-cuda the CUDA library (both checks com
+         -mented out with their sections).                               
+      57 +#    anything is deleted. tensor-java and 2p-tensor-java need t
+         +heir jars, tensor-cpp the native jar and the CPU               
+      58 +#    library, tensor-cuda the CUDA library (check commented out
+         + with its section).                                            
+      59  test -f implementations/tensor-java/ChromHMM.jar || { echo "imp
+          lementations/tensor-java/ChromHMM.jar missing: run ./build_tens
+          or.sh"; exit 1; }
+      60  test -f implementations/2p-tensor-java/ChromHMM.jar || { echo "
+          implementations/2p-tensor-java/ChromHMM.jar missing: run ./buil
+          d_tensor.sh"; exit 1; }
+      61 -# test -f implementations/tensor-native/build/ChromHMM.jar || {
+         - echo "implementations/tensor-native/build/ChromHMM.jar missing
+         -: run ./build_tensor.sh"; exit 1; }                            
+      62 -# test -f implementations/tensor-native/build/libtensorfb_cpu.s
+         -o || { echo "implementations/tensor-native/build/libtensorfb_cp
+         -u.so missing: run ./build_tensor.sh"; exit 1; }                
+      61 +test -f implementations/tensor-native/build/ChromHMM.jar || { e
+         +cho "implementations/tensor-native/build/ChromHMM.jar missing: 
+         +run ./build_tensor.sh"; exit 1; }                              
+      62 +test -f implementations/tensor-native/build/libtensorfb_cpu.so 
+         +|| { echo "implementations/tensor-native/build/libtensorfb_cpu.
+         +so missing: run ./build_tensor.sh"; exit 1; }                  
+      63  # test -f implementations/tensor-native/build/libtensorfb_cuda.
+          so || { echo "implementations/tensor-native/build/libtensorfb_c
+          uda.so missing: install nvcc and run ./build_tensor.sh"; exit 1
+          ; }
+      64 
+      65 
+     ...
+      339 
+      340 
+      341  # tensor-cpp: the Java ChromHMM calling the C++ tensor kernel 
+           of libtensorfb (implementations/tensor-native/, option
+      342 -# -tensor). Commented out until src/cpu/tensorfb.cpp has its k
+          -ernel: until then the jar runs the Java kernel.               
+      343 -# echo "--- tensor-cpp"                                       
+      344 -# mkdir -p out/with-images/tensor-cpp out/no-images/tensor-cpp
+      345 -# #   with the images                                         
+      346 -# /usr/bin/time -f %e -o out/with-images/tensor-cpp/time_binar
+          -ize.txt taskset -c 2 \                                        
+      347 -#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          -ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          -8000M -jar implementations/tensor-native/build/ChromHMM.jar Bi
+          -narizeBam \                                                   
+      348 -#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/w
+          -ith-images/tensor-cpp/binary > out/with-images/tensor-cpp/bina
+          -rize.log 2>&1                                                 
+      349 -# /usr/bin/time -f %e -o out/with-images/tensor-cpp/time_learn
+          -model.txt taskset -c 2 \                                      
+      350 -#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          -ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          -8000M -jar implementations/tensor-native/build/ChromHMM.jar Le
+          -arnModel -tensor -init random -nobed -noautoopen \            
+      351 -#     out/with-images/tensor-cpp/binary out/with-images/tensor
+          --cpp/model 8 hg19 > out/with-images/tensor-cpp/learnmodel.log 
+          -2>&1                                                          
+      352 -# /usr/bin/time -f %e -o out/with-images/tensor-cpp/time_segme
+          -ntation.txt taskset -c 2 \                                    
+      353 -#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          -ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          -8000M -jar implementations/tensor-native/build/ChromHMM.jar Ma
+          -keSegmentation -tensor \                                      
+      354 -#     out/with-images/tensor-cpp/model/model_8_999.txt out/wit
+          -h-images/tensor-cpp/binary out/with-images/tensor-cpp/segmenta
+          -tion > out/with-images/tensor-cpp/segmentation.log 2>&1       
+      355 -# #   without the images (-noimage)                           
+      356 -# /usr/bin/time -f %e -o out/no-images/tensor-cpp/time_binariz
+          -e.txt taskset -c 2 \                                          
+      357 -#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          -ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          -8000M -jar implementations/tensor-native/build/ChromHMM.jar Bi
+          -narizeBam \                                                   
+      358 -#     input/hg19.txt input/bam out/cellmarkfiletable.txt out/n
+          -o-images/tensor-cpp/binary > out/no-images/tensor-cpp/binarize
+          -.log 2>&1                                                     
+      359 -# /usr/bin/time -f %e -o out/no-images/tensor-cpp/time_learnmo
+          -del.txt taskset -c 2 \                                        
+      360 -#     java --enable-native-access=ALL-UNNAMED -Dtensorfb.libra
+          -ry=implementations/tensor-native/build/libtensorfb_cpu.so -Xmx
+          -8000M -jar implementations/tensor-native/build/ChromHMM.jar Le
+          -arnModel -tensor -noimage -init random -nobed -noautoopen \   
+      361 -#     out/no-images/tensor-cpp/binary out/no-images/tensor-cpp
+          -/model 8 hg19 > out/no-images/tensor-cpp/learnmodel.log 2>&1  
+      362 -# /usr/bin/time -f %e -o out/no-images/tensor-cpp/time_segment
+          -ation.txt taskset -c 2 \                                      
+     … +28 lines (ctrl+o to expand)
+
+● Last, the README and memory:
+
+● Bash(cd /home/lor3ny/dev/fast-genseg-hmm; python3 - <<'EOF'
+      p='README.md'; s=open(p).read()…)
+  ⎿  17:  tensor-native/           native tensor kernel libtensorfb (C++ ba
+     ckend; CUDA backend not written yet) called from
+     37:| `tensor-cpp` | Java ChromHMM calling the C++ kernel of `libtensor
+     … +4 lines (ctrl+o to expand)
+  ⎿  Shell cwd was reset to /home/lor3ny/dev/fast-genseg-hmm
+  ⎿  Updated README.md +4 -3
+      14    tensor/                  tensor version in Python: NumPy, or
+          compiled with numba (--numba-jit); tests
+      15    tensor-java/             tensor version inside the Java Chrom
+          HMM (option -tensor); build.sh
+      16    2p-tensor-java/          tensor-java's kernel with forward an
+          d backward on two threads (option -tensor); build.sh
+      17 -  tensor-native/           native tensor kernel (libtensorfb: C
+         -++ and CUDA backends, not written yet) called from             
+      17 +  tensor-native/           native tensor kernel libtensorfb (C+
+         ++ backend; CUDA backend not written yet) called from           
+      18                             tensor-java through Java's FFM API,
+          with the Java kernel as fallback; Makefile
+      19  input/                     the input of every version: bam/, ce
+          llmarkfiletable.txt, hg19.txt
+      20  build_tensor.sh            builds every compiled tensor version
+           (tensor-java, 2p-tensor-java, tensor-native)
+     ...
+      34  | `tensor-numpy`, `tensor-numba`, `tensor-numba-p4` | tensor ve
+          rsion in Python |
+      35  | `tensor-java`, `tensor-java-p4` | tensor version in Java |
+      36  | `2p-tensor-java` | tensor version in Java, forward and backwa
+          rd pass on 2 threads, then the runs split between them |
+      37 -| `tensor-cpp`, `tensor-cuda` | Java ChromHMM calling the C++ o
+         -r CUDA kernel of `libtensorfb` (sections commented out until wr
+         -itten) |                                                       
+      37 +| `tensor-cpp` | Java ChromHMM calling the C++ kernel of `libte
+         +nsorfb`: tensor-java's kernel ported operation for operation, s
+         +ame model to the last digit |                                  
+      38 +| `tensor-cuda` | the same with the CUDA kernel (not written ye
+         +t: section commented out) |                                    
+      39 
+      40  `-p 4` switches ChromHMM from its default incremental EM to sta
+          ndard Baum-Welch with one chromosome per thread, as Java does.
+      41  `2p-tensor-java` keeps the default incremental EM and uses 2 th
+          reads inside each chromosome.
+     ...
+      57  ## Build
+      58 
+      59  Run from the repository root. `./build_tensor.sh` runs the thre
+          e builds below in order. Build before running the
+      59 -pipeline: `run_pipeline.sh` does not build, it checks that the 
+         -jars are there and stops otherwise.                            
+      60 +pipeline: `run_pipeline.sh` does not build, it checks that the 
+         +jars and the C++ library are there and stops otherwise.        
+      61 
+      62  ```bash
+      63  implementations/tensor-java/build.sh       # -> implementations
+          /tensor-java/ChromHMM.jar
+
+● The C++ version is written and gives exactly the same model as tensor-java, to
+  the last digit, while training about 2.9 times faster. It is in
+  implementations/tensor-native/src/cpu/tensorfb.cpp, and the tensor-cpp section
+  of the pipeline is switched on.
+
+  What I did
+  - The kernel is a direct port of tensor-java's estep, operation for operation:
+    - Brick construction;
+    - forward pass over the runs;
+    - backward pass with the posteriors and expected transitions.
+  - Per-thread buffers: each thread keeps its own working arrays between calls,
+    so ChromHMM's -p threads don't share memory.
+  - Two choices to get identical numbers:
+    - The posterior sums and ξ are now running totals that the kernel adds to
+      bin by bin, exactly as Java does. I updated the header and
+      TensorNative.java to match.
+    - The compiler doesn't fuse a*b + c into one instruction
+      (-ffp-contract=off), because Java never does. All the hot loops are still
+      vectorized with AVX-512: the two Brick updates and the ξ update.
+
+  Results
+  All runs were on one core (CPU 2), without images, 200 iterations, as in the
+  pipeline. I binarized the whole genome into the scratchpad first, because your
+  out/ currently holds a chr21-only run.
+
+  ┌─────────────────────────────────┬───────────────────────────────────────┐
+  │              Check              │                Result                 │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Model, chr21                    │ byte-identical to tensor-java         │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Model, whole genome             │ byte-identical to tensor-java         │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Model, -p 4 (4 threads, chr19,  │ byte-identical to tensor-java -p 4    │
+  │ 21, 22, Y)                      │                                       │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Segmentation, whole genome      │ identical to the original Java's      │
+  │                                 │ (132,053 segments)                    │
+  └─────────────────────────────────┴───────────────────────────────────────┘
+
+  ┌───────────────────────┬──────────────────────────────────────────────┐
+  │ Whole-genome training │                     Time                     │
+  ├───────────────────────┼──────────────────────────────────────────────┤
+  │ original Java         │ 490 s (from your last full run)              │
+  ├───────────────────────┼──────────────────────────────────────────────┤
+  │ tensor-java           │ 244.3 s                                      │
+  ├───────────────────────┼──────────────────────────────────────────────┤
+  │ tensor-cpp            │ 83.6 s (2.9× tensor-java, 5.9× the original) │
+  ├───────────────────────┼──────────────────────────────────────────────┤
+  │ tensor-numba          │ 84.9 s (from your last full run)             │
+  └───────────────────────┴──────────────────────────────────────────────┘
+
+  Segmentation takes 3.45 s, against 6.2 s for the original Java.
+
+  The C++ kernel is as fast as numba. That fits the earlier diagnosis: the gap
+  between tensor-java and tensor-numba came from HotSpot not vectorizing these
+  loops, not from the algorithm.
+
+  Pipeline
+  - The tensor-cpp section runs after 2p-tensor-java, with and without images.
+  - Step 0 now also checks that the native jar and libtensorfb_cpu.so exist.
+  - tensor-cuda stays commented out.
+  - The plotter already places tensor-cpp in the 1-thread row. The README
+    describes it.
+
+  To use it:
+  ./build_tensor.sh
+  ./run_pipeline.sh full
+  python3 plot_pipeline.py
+
+  Nothing is committed.
+
+✻ Churned for 8m 26s · done 4:55 PM

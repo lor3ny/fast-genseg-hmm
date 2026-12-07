@@ -1,17 +1,22 @@
 # plot_pipeline.py - the end-to-end time of every version that run_pipeline.sh ran, as a grid of bar plots:
-#   rows     "Sequential chromosomes": the chromosomes one after the other, on one thread, or on 2 threads inside
-#            each chromosome for 2p-tensor-java; the versions trained on 4 threads, one chromosome each (-p 4).
+#   rows     "Sequential chromosomes": the versions on one thread (and 2p-tensor-java, on 2 threads inside each
+#            chromosome, when its section runs); "Parallel, 4 threads": ChromHMM's own parallel
+#            training (java-p4, one chromosome per thread, -p 4) and the versions on 4 threads: those with 4 OpenMP
+#            threads inside each chromosome (folder names ending in -omp) and the -p 4 ones (ending in -p4).
 #            A row shows only when one of its versions ran.
 #   columns  without the images (out/no-images/), then with them (out/with-images/)
 # One bar per version, split into its three steps (binarization, training, segmentation), labelled with its time and
 # its speedup over the baseline of its row in the same column: the original ChromHMM (java) on one thread for the
-# first row, the original ChromHMM on 4 threads (java-p4) for -p 4. Saved as out/end_to_end.png.
+# first row, the original ChromHMM on 4 threads (java-p4) for the second, always, also for the -omp versions.
+# Saved as out/end_to_end.png.
 # In each row the versions go from the fastest without images (top) to the slowest; below a dotted line come the
 # baselines (the Python port, then the original ChromHMM, always the bottom bar).
 # Under the title it describes the input, read from input/ and from the binary files in out/: the mark and cell
 # names of input/cellmarkfiletable.txt, the chromosomes and their bins, and the alignment the BAM files were cut
 # from (from their samtools header).
-# It also prints the times, and whether each version's segmentation is identical to that of its row's original.
+# It also prints the times, and whether each version's segmentation is identical to that of the original ChromHMM
+# trained the same way: java for the versions that keep ChromHMM's default incremental EM (the -omp ones too),
+# java-p4 for the -p 4 versions (standard Baum-Welch, a slightly different model).
 #
 # Run from the repository root, after run_pipeline.sh:   python3 plot_pipeline.py
 
@@ -30,26 +35,34 @@ OUT = 'out'
 INPUT = 'input'
 # the two runs of every version, side by side: without the images on the left
 VARIANTS = [('no-images', 'without images (-noimage)'), ('with-images', 'with images')]
-# the rows: the chromosomes one after the other (one thread, or 2p-tensor-java's two threads inside each
-# chromosome), and the chromosomes in parallel on 4 threads (-p 4, the folder names end in -p4)
-GROUPS = [('single', 'Sequential chromosomes'), ('p4', '4 threads (-p 4)')]
+# the rows: the versions on one thread, and the versions on 4 threads with ChromHMM's own parallel training (-p 4)
+GROUPS = [('single', 'Sequential chromosomes'), ('p4', 'Parallel, 4 threads')]
 # each row's original ChromHMM, the baseline of its speedups
 ORIGINAL = {'single': 'java', 'p4': 'java-p4'}
 # below the dotted line, in this order: the baselines, the original ChromHMM last
 BASELINES = {'single': ['port-python', 'port-numba', 'java'], 'p4': ['java-p4']}
 # versions of another row shown again in a row, for comparison
 SHARED = {}
-NAME = {'java': 'Original ChromHMM (Java)', 'java-p4': 'Original ChromHMM (Java, -p 4)'}   # other versions: folder
+NAME = {'java': 'Original ChromHMM (Java)', 'java-p4': 'Original ChromHMM (Java, -p 4)',      # other versions: folder
+        '2p-tensor-java': '2p-tensor-java (2 threads)'}
 # the versions in the order of run_pipeline.sh; any other folder with times comes after them
 ORDER = ['java', 'java-p4', 'port-python', 'port-numba', 'tensor-numpy', 'tensor-numba', 'tensor-numba-p4',
-         'tensor-java', 'tensor-java-p4', '2p-tensor-java', 'tensor-cpp', 'tensor-cuda']
+         'tensor-java', 'tensor-java-p4', '2p-tensor-java', 'tensor-cpp', 'tensor-cpp-omp', 'tensor-cpp-blas', 'tensor-cpp-blas-omp',
+         'tensor-cuda']
 STEPS = [('binarize', 'Binarization'), ('learnmodel', 'Training'), ('segmentation', 'Segmentation')]
 COLOR = {'binarize': '#257de0', 'learnmodel': '#f47230', 'segmentation': '#00b894'}
 INK, GRID = '#000000', '#e7e7e7'    # text, frames and dividers in black; light vertical gridlines
 
 
 def groupOf(szversion):
-    return 'p4' if szversion.endswith('-p4') else 'single'
+    # 4 threads: ChromHMM's -p 4 (folder names ending in -p4) and 4 OpenMP threads inside each chromosome (-omp)
+    return 'p4' if szversion.endswith(('-p4', '-omp')) else 'single'
+
+
+def segmentationReference(szversion):
+    # the original ChromHMM trained the same way: -p 4 is standard Baum-Welch, everything else (-omp included)
+    # ChromHMM's default incremental EM
+    return 'java-p4' if szversion.endswith('-p4') else 'java'
 
 
 def readTime(szvariant, szversion, szstep):
@@ -180,6 +193,9 @@ def main():
             ordered = sorted((v for v in mine if v not in BASELINES[szgroup]), key=key) + \
                 [v for v in BASELINES[szgroup] if v in mine]
             rows.append((szgroup, szgrouplabel, ordered))
+            if ORIGINAL[szgroup] not in mine:
+                print('warning: %s did not run: the row "%s" has no baseline, so no speedups (enable its section in '
+                      'run_pipeline.sh)' % (ORIGINAL[szgroup], szgrouplabel))
 
     def speedup(szvariant, szgroup, szversion):
         szoriginal = ORIGINAL[szgroup]
@@ -191,14 +207,14 @@ def main():
     print('\n'.join(lines))
     for szgroup, szgrouplabel, versions in rows:
         for szvariant, szlabel in variants:
-            print('\n%s, %s\n%-18s %12s %10s %14s %10s %9s   %s' % (
+            print('\n%s, %s\n%-20s %12s %10s %14s %10s %9s   %s' % (
                 szgrouplabel, szlabel, 'version', 'binarize (s)', 'train (s)', 'segment (s)', 'total (s)',
                 'speedup', 'segmentation'))
             for szversion in versions:
                 if szversion not in times[szvariant]:
                     continue
                 steps = times[szvariant][szversion]
-                szreference = ORIGINAL[szgroup]
+                szreference = segmentationReference(szversion)
                 beds, refbeds = segmentations(szvariant, szversion), segmentations(szvariant, szreference)
                 if szversion == szreference:
                     szsame = 'reference'
@@ -208,7 +224,7 @@ def main():
                 else:
                     szsame = '-'
                 dspeedup = speedup(szvariant, szgroup, szversion)
-                print('%-18s %12.1f %10.1f %14.1f %10.1f %9s   %s' % (
+                print('%-20s %12.1f %10.1f %14.1f %10.1f %9s   %s' % (
                     szversion, steps['binarize'], steps['learnmodel'], steps['segmentation'],
                     total[szvariant][szversion], '%.1fx' % dspeedup if dspeedup else '-', szsame))
 

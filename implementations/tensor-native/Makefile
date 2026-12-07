@@ -1,8 +1,11 @@
 # Builds the native tensor forward-backward (libtensorfb) and the Java ChromHMM that calls it.
 #
-#   make           the jar, the CPU library, and the CUDA library if nvcc is installed
-#                                                  -> build/ChromHMM.jar, build/libtensorfb_cpu.so (, libtensorfb_cuda.so)
-#   make cpu       the CPU library only (C++)      -> build/libtensorfb_cpu.so
+#   make           the jar, the CPU libraries, the BLAS one if a CBLAS is installed, the CUDA one if nvcc is
+#                  -> build/ChromHMM.jar, build/libtensorfb_cpu.so, libtensorfb_omp.so (, libtensorfb_blas.so,
+#                     libtensorfb_cuda.so)
+#   make cpu       the CPU library, one thread     -> build/libtensorfb_cpu.so
+#   make omp       the CPU library, OpenMP threads -> build/libtensorfb_omp.so
+#   make blas      the CPU library, GEMMs (CBLAS)  -> build/libtensorfb_blas.so (needs a BLAS, see BLAS below)
 #   make cuda      the CUDA library (needs nvcc)   -> build/libtensorfb_cuda.so
 #   make jar       the jar only                    -> build/ChromHMM.jar
 #   make clean     removes build/
@@ -24,6 +27,12 @@ TENSORJAVA = $(ROOT)/implementations/tensor-java/edu/mit/compbio/ChromHMM
 CXX       = g++
 CXXFLAGS  = -O3 -march=native -ffp-contract=off -std=c++17 -fPIC -Wall -Wextra -Iinclude
 
+# BLAS (BLAS backend): any CBLAS, single-threaded (the backend makes its own OpenMP threads). Default: Fedora's
+# OpenBLAS (sudo dnf install openblas-devel; libopenblas.so is its serial build). Another one, e.g. BLIS:
+#   make BLASINCLUDE=/usr/include/blis BLASLIBS=-lblis
+BLASINCLUDE = /usr/include/openblas
+BLASLIBS  = -lopenblas
+
 # CUDA (GPU backend); -arch=native compiles for the GPU of this machine
 NVCC      = nvcc
 NVCCFLAGS = -O3 -std=c++17 -arch=native -Xcompiler -fPIC -Iinclude
@@ -36,25 +45,48 @@ JAVASOURCES = $(TENSORJAVA)/ChromHMM.java \
               java/edu/mit/compbio/ChromHMM/TensorNative.java \
               build/java/TensorForwardBackwardJava.java
 
-.PHONY: all cpu cuda jar clean
+.PHONY: all cpu omp blas cuda jar clean noblas nocuda
 
-# the CUDA library only where nvcc is installed
-ifneq ($(shell command -v $(NVCC)),)
-all: jar cpu cuda
+# the BLAS library only where a CBLAS header is found, the CUDA library only where nvcc is installed
+all: jar cpu omp
+ifneq ($(wildcard $(BLASINCLUDE)/cblas.h),)
+all: blas
 else
-all: jar cpu
-	@echo "nvcc not found: CUDA library not built (only the C++ one)"
+all: noblas
+endif
+ifneq ($(shell command -v $(NVCC)),)
+all: cuda
+else
+all: nocuda
 endif
 
+noblas:
+	@echo "$(BLASINCLUDE)/cblas.h not found: BLAS library not built (see BLAS in the Makefile)"
+
+nocuda:
+	@echo "nvcc not found: CUDA library not built"
+
 cpu: build/libtensorfb_cpu.so
+
+omp: build/libtensorfb_omp.so
+
+blas: build/libtensorfb_blas.so
 
 cuda: build/libtensorfb_cuda.so
 
 jar: build/ChromHMM.jar
 
-build/libtensorfb_cpu.so: src/cpu/tensorfb.cpp include/tensorfb.h
+build/libtensorfb_cpu.so: src/cpu/tensorfb.cpp src/common/kernel.hpp include/tensorfb.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -shared -o $@ $<
+
+build/libtensorfb_omp.so: src/omp/tensorfb.cpp src/common/kernel.hpp include/tensorfb.h
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -fopenmp -shared -o $@ $<
+
+build/libtensorfb_blas.so: src/blas/tensorfb.cpp src/common/kernel.hpp include/tensorfb.h
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -fopenmp -I$(BLASINCLUDE) -shared -o $@ $< $(BLASLIBS)
 
 build/libtensorfb_cuda.so: src/cuda/tensorfb.cu include/tensorfb.h
 	@command -v $(NVCC) > /dev/null || { echo "nvcc not found: install the CUDA toolkit"; exit 1; }
