@@ -25,10 +25,15 @@ set -e
 
 # The software: JDK 22+ (java, javac, jar), make, g++ with OpenMP, a CBLAS (OpenBLAS), Python 3 with numpy, numba and
 # matplotlib, GNU time (/usr/bin/time), and nvcc for the GPU. On a cluster, load the modules here, e.g.
-# module load gcc openblas java/25 python cuda
+# module load gcc openblas python cuda
 # An OpenBLAS outside the system folders: tell the Makefile where it is (see BLAS in
 # implementations/tensor-native/Makefile), e.g.
 # export BLASINCLUDE=$OPENBLAS_ROOT/include BLASLIBS="-L$OPENBLAS_ROOT/lib -lopenblas"
+
+# Java: the same version on every machine, Temurin 25.0.5.1 in $HOME/jdk-25, installed once per cluster (see "Java on
+# a cluster" in the README; CINECA Leonardo has only openjdk/11). It goes first on the PATH, after the modules, so that
+# a module's older Java does not hide it; on a machine without that folder (one with its own JDK 22+), nothing changes.
+export PATH=$HOME/jdk-25/bin:$PATH
 
 
 # From the repository root (sbatch starts the job in the folder it was called from)

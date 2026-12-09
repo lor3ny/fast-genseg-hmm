@@ -53,8 +53,8 @@ would otherwise start a thread on every CPU and slow `tensor-numpy` down.
 
 | Needed for | Dependency | Tested with |
 | --- | --- | --- |
-| `java`, `tensor-java`, `2p-tensor-java` | Java runtime 17+; JDK 17+ (`javac`, `jar`) to build | Java 25 |
-| `tensor-native` | JDK 22+ (the FFM API), `make`, `g++` (C++17, OpenMP) | JDK 25, GCC 16, GNU Make 4.4 |
+| `java`, `tensor-java`, `2p-tensor-java`, `tensor-native` | JDK 22+ (`java`, `javac`, `jar`) first on the `PATH`, for the FFM API of `tensor-native`; on a cluster without one, see [Java on a cluster](#java-on-a-cluster) | OpenJDK 25.0.5.1 (Fedora's build on the laptop, Temurin's on clusters) |
+| `tensor-native` | `make`, `g++` (C++17, OpenMP) | GCC 16, GNU Make 4.4 |
 | `tensor-native`, BLAS backend | a single-threaded CBLAS (OpenBLAS by default) | OpenBLAS 0.3.29 |
 | `tensor-native`, CUDA backend (GPU mode) | CUDA toolkit (`nvcc`, on the `PATH` or in `/usr/local/cuda`) | CUDA 13.1 is installed on the laptop but can't compile there: GCC 16 and glibc 2.43 are newer than it supports |
 | `port-*`, `tensor-*` in Python, plots | Python 3 with NumPy, numba, matplotlib; pytest for the tests | Python 3.14, NumPy 2.4, numba 0.64, matplotlib 3.10 |
@@ -129,10 +129,26 @@ sbatch --gres=gpu:1 --partition=<gpu partition> run_pipeline.sbatch both epyc776
 ./run_pipeline.sbatch both zen5-hx370 rtx4060 full     # the same without SLURM, with every CPU of this machine
 ```
 
-Adapt its `#SBATCH` lines (partition, account, time) and its `module load` line to the cluster first. The job takes a
-whole node (`--exclusive`, all its memory), and its output goes to `out/slurm-<job>.log`. Jobs on different machines can
-run at the same time. Two jobs with the same names that start together would build the same folder at once, so submit
-those one after the other.
+Adapt its `#SBATCH` lines (partition, account, time) and its `module load` line to the cluster first, and install
+Java 25 if the cluster lacks it (below). The job takes a whole node (`--exclusive`, all its memory), and its output goes
+to `out/slurm-<job>.log`. Jobs on different machines can run at the same time. Two jobs with the same names that start
+together would build the same folder at once, so submit those one after the other.
+
+### Java on a cluster
+
+Every machine runs the same Java version, OpenJDK 25.0.5.1, so that the original ChromHMM, the baseline of the
+speedups, runs on the same JVM everywhere. A cluster without it (CINECA Leonardo has only `openjdk/11`) gets
+Temurin 25.0.5.1 in the home folder, once, from a login node (compute nodes often have no internet):
+
+```bash
+mkdir -p $HOME/jdk-25
+curl -L https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz | tar xz -C $HOME/jdk-25 --strip-components=1
+$HOME/jdk-25/bin/javac -version     # javac 25.0.5.1
+```
+
+On ARM nodes, write `aarch64` for `x64`. `run_pipeline.sbatch` puts `$HOME/jdk-25/bin` first on the `PATH`, after the
+modules, so a module's older Java does not hide it. To run `./build_tensor.sh` and `./run_pipeline.sh` by hand, run
+`export PATH=$HOME/jdk-25/bin:$PATH` first: both stop at once if `javac` or `java` is older than 22.
 
 ## Input
 
