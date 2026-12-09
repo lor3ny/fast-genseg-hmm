@@ -88,13 +88,16 @@ if [ "$selection" != "full" ]; then
 fi
 
 
-# 0. Check that java is 22+ (the native versions call the C++ library through the FFM API; on a cluster with an older
-#    Java, see "Java on a cluster" in the README), so that a wrong Java stops the run before the baselines, not after.
+# 0. Check that the original ChromHMM is there (chromhmm/ChromHMM.jar, in the git submodule chromhmm/: a clone made
+#    without --recursive leaves it empty) and that java is 22+ (the native versions call the C++ library through the
+#    FFM API; on a cluster with an older Java, see "Java on a cluster" in the README), so that a wrong Java stops the
+#    run before the baselines, not after.
 #    Then check that the versions of the mode are built (./build_tensor.sh with the same mode and names builds them)
 #    and stop if one is missing. CPU: tensor-java needs its jar (2p-tensor-java its own, check commented out with its
 #    section); tensor-cpp the native jar and the CPU library, tensor-cpp-omp the OpenMP library, tensor-cpp-blas(-omp)
 #    the BLAS library, in the build folder of the CPU. GPU: tensor-cuda needs the native jar and the CUDA library, in
 #    the build folder of the GPU.
+test -f chromhmm/ChromHMM.jar || { echo "chromhmm/ChromHMM.jar missing: run git submodule update --init (the submodule chromhmm/, ChromHMM 1.28)"; exit 1; }
 java -version 2>&1 | awk -F'"' '/ version "/ { split($2, v, "."); if (v[1] < 22) { print "java is version " $2 ": the tensor versions need Java 22+ first on the PATH (see \"Java on a cluster\" in the README)"; exit 1 } }'
 if [ $mode != gpu ]; then
     test -f implementations/tensor-java/ChromHMM.jar || { echo "implementations/tensor-java/ChromHMM.jar missing: run ./build_tensor.sh with the same mode and names"; exit 1; }

@@ -30,6 +30,10 @@ for name in "${@:2}"; do
 done
 
 
+# ChromHMM: every Java build compiles against the original jar, in the git submodule chromhmm/ (ChromHMM 1.28). A clone
+# made without --recursive leaves that folder empty.
+test -f chromhmm/ChromHMM.jar || { echo "chromhmm/ChromHMM.jar missing: run git submodule update --init (the submodule chromhmm/, ChromHMM 1.28)"; exit 1; }
+
 # Java: a JDK 22+ first on the PATH compiles every Java version (the native versions call the C++ library through the
 # FFM API). Stop at once on an older javac, e.g. a cluster's openjdk/11 (see "Java on a cluster" in the README).
 javac -version 2>&1 | awk '/^javac / { split($2, v, "."); if (v[1] < 22) { print "javac is version " $2 ": the build needs a JDK 22+ first on the PATH (see \"Java on a cluster\" in the README)"; exit 1 } }'

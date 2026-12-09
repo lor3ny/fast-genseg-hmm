@@ -8,7 +8,7 @@ rounding and the same segmentation.
 ## Layout
 
 ```
-chromhmm/                  original Java ChromHMM 1.28 (the reference)
+chromhmm/                  original Java ChromHMM 1.28 (the reference), a git submodule: clone with --recursive
 implementations/
   port/                    ChromHMM in Python, a line-by-line port of the Java code
   tensor/                  tensor version in Python: NumPy, or compiled with numba (--numba-jit); tests
@@ -65,6 +65,10 @@ On Fedora: `sudo dnf install java-25-openjdk-devel gcc-c++ make openblas-devel s
 `pip install numpy numba matplotlib pytest`.
 
 ## Build
+
+`chromhmm/` is a git submodule: the official ChromHMM 1.28 (github.com/jernst98/ChromHMM), whose `ChromHMM.jar` is the
+original version and the base of every Java build. Clone with `git clone --recursive`; in a clone made without it,
+`chromhmm/` stays empty until `git submodule update --init`.
 
 Run from the repository root. `./build_tensor.sh` builds the versions of the CPU, of the GPU or of both, for the
 machine it runs on (`-march=native`, `-arch=native`). The name you give to the CPU or the GPU names its build folder, so
