@@ -14,12 +14,12 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --exclusive
-#SBATCH --mem=0
-#SBATCH --time=06:00:00
+#SBATCH --time=00:30:00
 #SBATCH --output=out/slurm-%j.log
-##SBATCH --partition=<partition>
-##SBATCH --account=<account>
-##SBATCH --gres=gpu:1
+#SBATCH --partition=boost_usr_prod
+#SBATCH --qos=boost_qos_dbg
+#SBATCH --account=IscrC_FOCAL
+#SBATCH --gres=gpu:1
 set -e
 
 
