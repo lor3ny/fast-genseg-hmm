@@ -17,11 +17,12 @@ implementations/
   tensor-native/           native tensor kernel libtensorfb (C++ backends: one thread, OpenMP, BLAS; CUDA not written yet) called from
                            tensor-java through Java's FFM API, with the Java kernel as fallback; Makefile
 input/                     the input of every version: bam/, cellmarkfiletable.txt, hg19.txt
-build_tensor.sh            builds every compiled tensor version (tensor-java, 2p-tensor-java, tensor-native)
-run_pipeline.sh            runs the pipeline with every version, one section each, with and without images
-plot_pipeline.py           end-to-end plot of the last run, 1, 2 or 4 threads x with or without images: out/end_to_end.png
-out/with-images/<version>/ results with ChromHMM's per-iteration images: binary/, model/, segmentation/, logs, times
-out/no-images/<version>/   the same run with -noimage
+build_tensor.sh            builds the compiled tensor versions of the CPU, the GPU or both, for this machine
+run_pipeline.sh            runs the pipeline with every version of the CPU, the GPU or both, one section each
+run_pipeline.sbatch        the benchmark as a SLURM job (or locally): build_tensor.sh, then run_pipeline.sh
+plot_pipeline.py           end-to-end plot of one run, sequential and parallel x with or without images
+out/<name>_<date>_<time>/  one run: machine.txt, cellmarkfiletable.txt, end_to_end.png, and for every version
+                           no-images/<version>/ (binary/, model/, segmentation/, logs, times) and with-images/<version>/
 benchmarks/                scaling benchmarks (threads, chromosomes, states) and E-step timings
 ```
 
@@ -29,21 +30,24 @@ benchmarks/                scaling benchmarks (threads, chromosomes, states) and
 
 | Version | Implementation |
 | --- | --- |
-| `java`, `java-p4` | original Java ChromHMM; `-p 4` trains on 4 threads |
-| `port-python`, `port-numba` | Python port, as plain Python (about 3 h, off by default) or compiled with numba |
-| `tensor-numpy`, `tensor-numba`, `tensor-numba-p4` | tensor version in Python |
-| `tensor-java`, `tensor-java-p4` | tensor version in Java |
+| `java`, `java-p` | original Java ChromHMM; `-p <threads>` trains one chromosome per thread |
+| `port-python`, `port-numba` | Python port, as plain Python (about 3 h) or compiled with numba (both sections commented out) |
+| `tensor-numpy`, `tensor-numba`, `tensor-numba-p` | tensor version in Python (`tensor-numpy`, `tensor-numba-p`: sections commented out) |
+| `tensor-java`, `tensor-java-p` | tensor version in Java (`tensor-java-p`: section commented out) |
 | `2p-tensor-java` | tensor version in Java, forward and backward pass on 2 threads, then the runs split between them (section commented out: replaced in the runs by the OpenMP versions) |
 | `tensor-cpp` | Java ChromHMM calling the C++ kernel of `libtensorfb`: tensor-java's kernel ported operation for operation, same model to the last digit |
-| `tensor-cpp-omp` | the same with the OpenMP kernel: 4 threads inside each chromosome (boundary chains at the same time, then the runs split) |
-| `tensor-cpp-blas`, `tensor-cpp-blas-omp` | the same with the BLAS kernel, on 1 or 4 threads: runs grouped by combination and length, the work inside them as matrix products (GEMM, single-threaded OpenBLAS); same model on 1 and 4 threads |
-| `tensor-cuda` | the same with the CUDA kernel (not written yet: section commented out) |
+| `tensor-cpp-omp` | the same with the OpenMP kernel: `<threads>` threads inside each chromosome (boundary chains at the same time, then the runs split) |
+| `tensor-cpp-blas`, `tensor-cpp-blas-omp` | the same with the BLAS kernel, on 1 or `<threads>` threads: runs grouped by combination and length, the work inside them as matrix products (GEMM, single-threaded OpenBLAS); same model on any number of threads |
+| `tensor-cuda` | the same with the CUDA kernel, the GPU version (not written yet: the library falls back to the Java kernel, so its times are `tensor-java`'s) |
 
 Every training runs exactly 200 iterations (`-d -1` turns off ChromHMM's convergence test), so all versions do the
 same work.
-`-p 4` switches ChromHMM from its default incremental EM to standard Baum-Welch with one chromosome per thread, as Java does.
-The `-omp` versions keep the default incremental EM and use 4 threads inside each chromosome; the plot compares them
-with `java-p4`, ChromHMM's own parallel training on the same 4 cores.
+`-p <threads>` switches ChromHMM from its default incremental EM to standard Baum-Welch with one chromosome per thread
+(so at most as many threads as chromosomes), as Java does.
+The `-omp` versions keep the default incremental EM and use `<threads>` threads inside each chromosome; the plot compares
+them with `java-p`, ChromHMM's own parallel training on the same number of threads.
+Nothing is pinned to cores. The sequential versions keep one BLAS thread (`OPENBLAS_NUM_THREADS=1`): NumPy's OpenBLAS
+would otherwise start a thread on every CPU and slow `tensor-numpy` down.
 
 ## Dependencies
 
@@ -52,9 +56,9 @@ with `java-p4`, ChromHMM's own parallel training on the same 4 cores.
 | `java`, `tensor-java`, `2p-tensor-java` | Java runtime 17+; JDK 17+ (`javac`, `jar`) to build | Java 25 |
 | `tensor-native` | JDK 22+ (the FFM API), `make`, `g++` (C++17, OpenMP) | JDK 25, GCC 16, GNU Make 4.4 |
 | `tensor-native`, BLAS backend | a single-threaded CBLAS (OpenBLAS by default) | OpenBLAS 0.3.29 |
-| `tensor-native`, CUDA backend (optional) | CUDA toolkit (`nvcc`) | not installed yet |
+| `tensor-native`, CUDA backend (GPU mode) | CUDA toolkit (`nvcc`, on the `PATH` or in `/usr/local/cuda`) | CUDA 13.1 is installed on the laptop but can't compile there: GCC 16 and glibc 2.43 are newer than it supports |
 | `port-*`, `tensor-*` in Python, plots | Python 3 with NumPy, numba, matplotlib; pytest for the tests | Python 3.14, NumPy 2.4, numba 0.64, matplotlib 3.10 |
-| Pipeline | `taskset` (util-linux), GNU `time` (`/usr/bin/time`) | |
+| Pipeline | GNU `time` (`/usr/bin/time`); `lscpu`, `nvidia-smi` and `git` for the record of each run | |
 | Cutting the input BAMs (already in `input/`) | `samtools` | 1.25 |
 
 On Fedora: `sudo dnf install java-25-openjdk-devel gcc-c++ make openblas-devel samtools util-linux time`, and
@@ -62,21 +66,28 @@ On Fedora: `sudo dnf install java-25-openjdk-devel gcc-c++ make openblas-devel s
 
 ## Build
 
-Run from the repository root. `./build_tensor.sh` runs the three builds below in order. Build before running the
-pipeline: `run_pipeline.sh` does not build, it checks that the jars and the C++ library are there and stops otherwise.
+Run from the repository root. `./build_tensor.sh` builds the versions of the CPU, of the GPU or of both, for the
+machine it runs on (`-march=native`, `-arch=native`). The name you give to the CPU or the GPU names its build folder, so
+machines sharing the repository (the nodes of a cluster) keep their own builds:
 
 ```bash
-implementations/tensor-java/build.sh       # -> implementations/tensor-java/ChromHMM.jar
-implementations/2p-tensor-java/build.sh    # -> implementations/2p-tensor-java/ChromHMM.jar
-make -C implementations/tensor-native      # -> implementations/tensor-native/build/ChromHMM.jar, libtensorfb_cpu.so,
-                                           #    libtensorfb_omp.so, libtensorfb_blas.so if a CBLAS is installed,
-                                           #    and libtensorfb_cuda.so if nvcc is installed
+./build_tensor.sh cpu  zen5-hx370             # CPU versions
+./build_tensor.sh gpu  rtx4060                # GPU version
+./build_tensor.sh both zen5-hx370 rtx4060     # both
 ```
 
+| Mode | Builds |
+| --- | --- |
+| `cpu` | `implementations/tensor-java/build.sh`, `implementations/2p-tensor-java/build.sh` (the jars, the same on every machine), and `make -C implementations/tensor-native BUILD=build/<cpu name> jar cpu omp blas` |
+| `gpu` | `make -C implementations/tensor-native BUILD=build/<gpu name> jar cuda` |
+
+Build before running the pipeline: `run_pipeline.sh` does not build, it checks that the jars and the libraries of
+its mode are there and stops otherwise.
 Each build compiles the modified classes against the original `chromhmm/ChromHMM.jar` and adds them to a copy of it.
-`make -C implementations/tensor-native` also takes `cpu`, `omp`, `blas`, `cuda`, `jar` or `clean`; another BLAS:
-`make -C implementations/tensor-native BLASINCLUDE=<folder of cblas.h> BLASLIBS=<link flags>`. It picks the newest `javac`
-under `/usr/lib/jvm`; to use another one: `make -C implementations/tensor-native JAVAC=<path to javac>`.
+`make -C implementations/tensor-native` also takes `clean`, which removes the builds of every machine. For another BLAS,
+give its folder and its link flags, on the command line or in the environment (a cluster module):
+`export BLASINCLUDE=<folder of cblas.h> BLASLIBS=<link flags>`. `make` picks the newest `javac` under `/usr/lib/jvm`;
+to use another one: `make -C implementations/tensor-native JAVAC=<path to javac>`.
 The Python versions need no build: numba compiles them on the first call.
 
 The native jar chooses its kernel when Java starts. Without `-Dtensorfb.library`, it runs the Java kernel, as
@@ -84,20 +95,44 @@ The native jar chooses its kernel when Java starts. Without `-Dtensorfb.library`
 
 ```bash
 java --enable-native-access=ALL-UNNAMED \
-     -Dtensorfb.library=implementations/tensor-native/build/libtensorfb_cpu.so \
-     -jar implementations/tensor-native/build/ChromHMM.jar LearnModel -tensor ...
+     -Dtensorfb.library=implementations/tensor-native/build/zen5-hx370/libtensorfb_cpu.so \
+     -jar implementations/tensor-native/build/zen5-hx370/ChromHMM.jar LearnModel -tensor ...
 ```
 
 ## Run
 
+`run_pipeline.sh` takes the mode, the names, the number of threads of the parallel versions, and the chromosomes:
+`full`, or a list and ranges (`19,21,22,Y`, `1-5`, `1-5,9,X`). The original ChromHMM (`java`, `java-p`) runs in every
+mode, as the baseline of the speedups.
+
 ```bash
-./build_tensor.sh                    # once, and after every change to the Java or native code
-./run_pipeline.sh full               # every chromosome; or a list and ranges: 19,21,22,Y  1-5  1-5,9,X
-                                     # comment out a section to skip a version
-python3 plot_pipeline.py             # times and speedups over the original, with and without images;
-                                     # also checks each segmentation against Java's
+./build_tensor.sh cpu zen5-hx370                          # once, and after every change to the Java or native code
+./run_pipeline.sh cpu zen5-hx370 $(nproc) full            # or: gpu <gpu name> ..., both <cpu name> <gpu name> ...
+python3 plot_pipeline.py out/zen5-hx370_<date>_<time>     # times and speedups over the original, sequential and
+                                                          # parallel; also checks each segmentation against Java's
 python3 -m pytest implementations/tensor/test_ChromHMM.py
 ```
+
+Each run writes to its own folder, `out/<cpu name>_<date>_<time>/`, `out/<gpu name>_...` or
+`out/<cpu name>+<gpu name>_...`, and leaves the earlier runs in place. `machine.txt` records the command, the
+machine (CPU and GPU model, memory, `lscpu`, `nvidia-smi`), the software versions, the SLURM job and the git commit.
+Comment out a section of `run_pipeline.sh` to skip a version. The logs (`*.log`) stay out of git, as `.gitignore` says.
+
+### On a SLURM cluster
+
+`run_pipeline.sbatch` builds on the node and then runs the pipeline with every CPU of the node as threads. It takes
+the arguments of `run_pipeline.sh` without the threads:
+
+```bash
+sbatch run_pipeline.sbatch cpu epyc9654 full
+sbatch --gres=gpu:1 --partition=<gpu partition> run_pipeline.sbatch both epyc7763 a100 full
+./run_pipeline.sbatch both zen5-hx370 rtx4060 full     # the same without SLURM, with every CPU of this machine
+```
+
+Adapt its `#SBATCH` lines (partition, account, time) and its `module load` line to the cluster first. The job takes a
+whole node (`--exclusive`, all its memory), and its output goes to `out/slurm-<job>.log`. Jobs on different machines can
+run at the same time. Two jobs with the same names that start together would build the same folder at once, so submit
+those one after the other.
 
 ## Input
 
