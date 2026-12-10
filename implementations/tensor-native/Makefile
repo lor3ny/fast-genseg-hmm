@@ -102,7 +102,7 @@ $(BUILD)/libtensorfb_blas.so: src/blas/tensorfb.cpp src/common/kernel.hpp includ
 $(BUILD)/libtensorfb_cuda.so: src/cuda/tensorfb.cu include/tensorfb.h
 	@command -v $(NVCC) > /dev/null || { echo "nvcc not found: install the CUDA toolkit"; exit 1; }
 	mkdir -p $(BUILD)
-	$(NVCC) $(NVCCFLAGS) -shared -o $@ $<
+	$(NVCC) $(NVCCFLAGS) -shared -o $@ $< -lcublas
 
 # tensor-java's pure-Java kernel, renamed: the parent class of this folder's TensorForwardBackward
 $(BUILD)/java/TensorForwardBackwardJava.java: $(TENSORJAVA)/TensorForwardBackward.java
