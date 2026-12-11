@@ -287,3 +287,4 @@ R  input/cellmarkfiletable.txt -> input/cellmarkfiletable_1mark.txt
 ?? plot_architectures.py
 ?? profile_likwid.sh
 ?? summarize_likwid.py
+finished:     2026-12-11 16:23:22
