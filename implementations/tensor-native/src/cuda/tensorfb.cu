@@ -1,5 +1,5 @@
-// libtensorfb, CUDA backend (cuBLAS): the tensor forward-backward of include/tensorfb.h on a GPU, with one device
-// stream and one cuBLAS handle per calling thread.
+// libtensorfb, CUDA backend (cuBLAS): the tensor forward-backward of include/tensorfb.h on a GPU, with a pool of
+// device streams and cuBLAS handles, one per concurrent call.
 //
 // Same decomposition as the BLAS backend (src/blas/tensorfb.cpp), and the same host part: the Bricks, the forward
 // and backward chains of the run boundaries (src/common/kernel.hpp) and the counting sort of the runs by
@@ -9,7 +9,7 @@
 //   U  = Alpha . Forward_o (C x (K - 1) N, skipped when K = 1)                                         one GEMM
 //   V  = Beta  . Backward_o (C x K N)                                                                  one GEMM
 //   bins      one thread per bin: the posteriors into G (and into the caller's gamma), the Ut and Vt rows  one kernel
-//   run sums  one thread per run: runrest and runfirstgamma, at the run's own index                     one kernel
+//   run sums  one thread per (run, state): runrest and runfirstgamma, at the run's own index            one kernel
 //   S_o += Ut^T . Vt (N x N, only when the caller wants sxi)                                            one GEMM
 // The arrays are row-major and cuBLAS is column-major, so every product is computed transposed, with the operands
 // swapped and the row-major leading dimensions (C^T = B^T A^T). The Bricks are read on the device at offset
@@ -19,11 +19,14 @@
 // order. So the numbers do not depend on the batch sizes, nor on which thread ran which batch: the values of the
 // BLAS backend to rounding.
 //
-// Concurrency (option (a) of ChromHMM's -p): the Java glue calls tfb_estep from several threads, and every calling
-// thread owns a thread_local context with one non-blocking stream, one cuBLAS handle (with its own 4 MiB workspace),
-// its own device and pinned host buffers, allocated on the first call and only grown afterwards, and its own copy of
-// the host state of kernel.hpp. No global mutable state, no locks, no default stream, no device-wide
-// synchronisation: a call synchronises its own stream once, before reading the results back.
+// Concurrency (option (a) of ChromHMM's -p): the Java glue calls tfb_estep from several threads, and every call
+// borrows a context from a process-wide pool, keeps it for the whole call and returns it at the end: one
+// non-blocking stream, one cuBLAS handle (with its own 4 MiB workspace), its own device and pinned host buffers and
+// its own copy of the host state of kernel.hpp, allocated on the first use of that context and only grown
+// afterwards. A context is used by one call at a time, and the contexts are reused across calls and live until the
+// process ends. The only lock is the one around borrowing and returning a context, never held during the
+// computation: no default stream, no device-wide synchronisation, a call synchronises its own stream once, before
+// reading the results back.
 
 #include "tensorfb.h"
 #include "../common/kernel.hpp"
@@ -35,6 +38,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
+#include <vector>
 
 namespace
 {
@@ -49,10 +54,10 @@ namespace
 #endif
 constexpr std::size_t NBATCH = std::size_t(1) << TFB_NBATCH_LOG2;
 
-/** Threads per block of every kernel: one thread per bin, or per run. */
+/** Threads per block of every kernel: one thread per bin, or per (run, state). */
 constexpr int32_t NBLOCK = 256;
 
-/** The cuBLAS workspace of one calling thread, one per handle. */
+/** The cuBLAS workspace of one context, one per handle. */
 constexpr std::size_t NWORKSPACE = std::size_t(4) << 20;
 
 /** A batch: runs order[nbegin..nend) of one combination, padded to length nlength. */
@@ -161,7 +166,7 @@ struct HostBuffer
     }
 };
 
-/** Everything one calling thread owns: the stream, the handle and the buffers, all reused across calls. */
+/** Everything one call owns while it runs: the stream, the handle and the buffers, all reused across calls. */
 struct Context
 {
     cudaStream_t stream = nullptr;
@@ -188,14 +193,58 @@ struct Context
         release();
     }
 
-    /** The stream, the handle and its workspace, once per thread. */
+    /** The stream, the handle and its workspace, once per context. */
     bool create();
 
     /** Frees everything, ignoring the errors: the context may go away while the runtime shuts down. */
     void release();
 };
 
-thread_local Context context;
+/**
+ * The contexts of the process, borrowed at the start of a call and returned at its end. The mutex is held only for
+ * the borrow and the return, never during the computation, so concurrent calls still run in parallel, each on its own
+ * context. The contexts are never destroyed while the process runs: they are reused by every call, and freeing them
+ * at exit would call CUDA while the runtime shuts down.
+ */
+std::mutex g_contextMutex;
+std::vector<Context *> g_contexts;
+
+/** A context of the pool, borrowed for the scope and given back at its end. */
+struct ContextGuard
+{
+    Context *context = nullptr;
+
+    /** A context of the pool, or a new one when the pool is empty (nullptr when it cannot be created). */
+    ContextGuard()
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_contextMutex);
+            if (!g_contexts.empty())
+            {
+                context = g_contexts.back();
+                g_contexts.pop_back();
+                return;
+            }
+        }
+        // no free context: a new one, created outside the lock
+        Context *created = new Context;
+        if (!created->create())
+        {
+            delete created;
+            return;
+        }
+        context = created;
+    }
+
+    ~ContextGuard()
+    {
+        if (context != nullptr)
+        {
+            std::lock_guard<std::mutex> lock(g_contextMutex);
+            g_contexts.push_back(context);
+        }
+    }
+};
 
 bool Context::create()
 {
@@ -377,41 +426,32 @@ __global__ void binsKernel(const double *__restrict__ alpha, const double *__res
 }
 
 /**
- * The per-run totals of a batch, one thread per run: the posteriors of the bins with nm >= 1 added in the fixed
- * order nd = 0, 1, ... into runrest, and the posteriors of the bin with nm == 0 (bin nfirst - 1) copied into
+ * The per-run totals of a batch, one thread per (run c, state ni): the posteriors of the bins with nm >= 1 added in
+ * the fixed order nd = 0, 1, ... into runrest, and the posteriors of the bin with nm == 0 (bin nfirst - 1) copied into
  * runfirstgamma. Both at the run's own index: a run belongs to one batch only.
  */
 __global__ void runSumKernel(const double *__restrict__ g, const int32_t *__restrict__ order,
                              const int32_t *__restrict__ runlength, int32_t C, int32_t K, int32_t N,
                              double *__restrict__ runrest, double *__restrict__ runfirstgamma)
 {
-    const int32_t c = blockIdx.x * blockDim.x + threadIdx.x;
-    if (c >= C)
+    const std::size_t t = (std::size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    const std::size_t c = t / N, ni = t - c * N;
+    if (c >= (std::size_t) C)
     {
         return;
     }
     const int32_t nrun = order[c];
     const int32_t nlength = runlength[nrun];
-    const double *gbase = g + (std::size_t) c * K * N;
-    double *rest = runrest + (std::size_t) nrun * N;
-    for (int32_t ni = 0; ni < N; ni++)
-    {
-        rest[ni] = 0;
-    }
+    const double *gbase = g + c * K * N;
+    double sum = 0;
     for (int32_t nd = 0; nd < nlength - 1; nd++)
     {
-        const double *row = gbase + (std::size_t) nd * N;
-        for (int32_t ni = 0; ni < N; ni++)
-        {
-            rest[ni] += row[ni];
-        }
+        sum += gbase[(std::size_t) nd * N + ni];
     }
-    const double *first = gbase + (std::size_t) (nlength - 1) * N;
+    double *rest = runrest + (std::size_t) nrun * N;
+    rest[ni] = sum;
     double *firstout = runfirstgamma + (std::size_t) nrun * N;
-    for (int32_t ni = 0; ni < N; ni++)
-    {
-        firstout[ni] = first[ni];
-    }
+    firstout[ni] = gbase[(std::size_t) (nlength - 1) * N + ni];
 }
 
 }  // namespace
@@ -427,11 +467,12 @@ extern "C" int tfb_estep(int32_t numtime, const int32_t *obs,
                          const double *emissionproducts, const double *probinit, const double *transitionprobs,
                          double *gammaobservedsum, double *sxi, double *gamma0, double *gamma, double *loglike)
 {
-    Context &cx = context;
-    if (!cx.ready && !cx.create())
+    ContextGuard guard;
+    if (guard.context == nullptr)
     {
         return TFB_ERROR;
     }
+    Context &cx = *guard.context;
 
     const tfb::Problem pb = {numtime, obs, numruns, runcombo, runfirst, runlength, numstates, numcombo,
                              emissionproducts, probinit, transitionprobs};
@@ -559,7 +600,7 @@ extern "C" int tfb_estep(int32_t numtime, const int32_t *obs,
         return TFB_ERROR;
     }
 
-    //* the call's inputs to the device, through the pinned staging buffers of the thread
+    //* the call's inputs to the device, through the pinned staging buffers of the context
     if (nbrick > 0)
     {
         std::memcpy(hforward, sh.forward.data(), nbrick * sizeof(double));
@@ -651,8 +692,8 @@ extern "C" int tfb_estep(int32_t numtime, const int32_t *obs,
         {
             return TFB_ERROR;
         }
-        runSumKernel<<<(C + NBLOCK - 1) / NBLOCK, NBLOCK, 0, stream>>>(dg, dorder + batch.nbegin, drunlength, C, K,
-                                                                       N, drunrest, drunfirstgamma);
+        runSumKernel<<<((std::size_t) C * N + NBLOCK - 1) / NBLOCK, NBLOCK, 0, stream>>>(
+            dg, dorder + batch.nbegin, drunlength, C, K, N, drunrest, drunfirstgamma);
         if (!ok(cudaGetLastError()))
         {
             return TFB_ERROR;
