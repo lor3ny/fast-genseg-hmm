@@ -2,13 +2,13 @@
 # The benchmark as one SLURM job: builds the versions on the node they run on (./build_tensor.sh), then runs the
 # pipeline (./run_pipeline.sh) with every CPU of the node as threads. Submit from the repository root, with the
 # arguments of run_pipeline.sh except the threads:
-#   sbatch run_pipeline.sbatch cpu  <cpu name>            <chromosomes>
-#   sbatch run_pipeline.sbatch gpu  <gpu name>            <chromosomes>
-#   sbatch run_pipeline.sbatch both <cpu name> <gpu name> <chromosomes>
-# e.g.   sbatch run_pipeline.sbatch cpu epyc9654 full
-#        sbatch --gres=gpu:1 --partition=<gpu partition> run_pipeline.sbatch both epyc7763 a100 full
+#   sbatch run_pipeline.sbatch cpu  <cpu name>            <input> <chromosomes>
+#   sbatch run_pipeline.sbatch gpu  <gpu name>            <input> <chromosomes>
+#   sbatch run_pipeline.sbatch both <cpu name> <gpu name> <input> <chromosomes>
+# e.g.   sbatch run_pipeline.sbatch cpu epyc9654 9marks full
+#        sbatch --gres=gpu:1 --partition=<gpu partition> run_pipeline.sbatch both epyc7763 a100 9marks full
 # Without SLURM it does the same on this machine, with all its CPUs (nproc):
-#   ./run_pipeline.sbatch both zen5-hx370 rtx4060 full
+#   ./run_pipeline.sbatch both zen5-hx370 rtx4060 9marks full
 
 #SBATCH --job-name=genseg-benchmark
 #SBATCH --nodes=1
@@ -47,17 +47,17 @@ test -f run_pipeline.sh || { echo "run from the repository root"; exit 1; }
 # The threads: every CPU of the node given to the job, or every CPU of this machine without SLURM
 threads=${SLURM_CPUS_ON_NODE:-$(nproc)}
 
-# Build for this node, then run the pipeline, the threads before the chromosomes
+# Build for this node, then run the pipeline, the threads before the input and the chromosomes
 case "$1 $#" in
-    "cpu 3"|"gpu 3")
+    "cpu 4"|"gpu 4")
         ./build_tensor.sh $1 $2
-        ./run_pipeline.sh $1 $2 $threads $3 ;;
-    "both 4")
+        ./run_pipeline.sh $1 $2 $threads $3 $4 ;;
+    "both 5")
         ./build_tensor.sh $1 $2 $3
-        ./run_pipeline.sh $1 $2 $3 $threads $4 ;;
+        ./run_pipeline.sh $1 $2 $3 $threads $4 $5 ;;
     *)
-        echo "usage: sbatch run_pipeline.sbatch cpu <cpu name> <chromosomes>"
-        echo "       sbatch run_pipeline.sbatch gpu <gpu name> <chromosomes>"
-        echo "       sbatch run_pipeline.sbatch both <cpu name> <gpu name> <chromosomes>"
+        echo "usage: sbatch run_pipeline.sbatch cpu <cpu name> <input> <chromosomes>"
+        echo "       sbatch run_pipeline.sbatch gpu <gpu name> <input> <chromosomes>"
+        echo "       sbatch run_pipeline.sbatch both <cpu name> <gpu name> <input> <chromosomes>"
         exit 1 ;;
 esac

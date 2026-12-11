@@ -1,10 +1,10 @@
-# ChromHMM.py - tensor formulation of the Python ChromHMM port (implementations/port/ChromHMM.py), steps 3 and 4.
+# ChromHMM.py - tensor formulation of ChromHMM in Python (from a line-by-line Python port, now removed), steps 3 and 4.
 #
-# Same commands, settings and output files as the port:
+# Same commands, settings and output files as Java ChromHMM:
 #   step 3  python3 implementations/tensor/ChromHMM.py LearnModel [-d convergedelta] [-noimage] [-p maxprocessors]
 #                                                 binarydir outputdir numstates   (-init random, seed 999, -nobed)
 #   step 4  python3 implementations/tensor/ChromHMM.py MakeSegmentation modelfile binarydir outputdir
-# Step 2 (BinarizeBam) is unchanged: the binary files come from implementations/port/ChromHMM.py.
+# Step 2 (BinarizeBam) is unchanged: the binary files come from Java ChromHMM (chromhmm/ChromHMM.jar).
 #
 # Option --numba-jit=yes|no (default yes, anywhere on the command line, as in the port): the tensor
 # forward-backward runs as loops compiled with numba, or as NumPy array operations (same results, slower).
@@ -29,7 +29,7 @@
 # The loop over bins becomes a loop over runs (one run every 50 to 600 bins on the H3K4me3 binary files).
 # Posteriors and expected transitions have no dependency between bins: one tensor operation each, over all bins.
 #
-# The results equal the port's up to rounding, not to the last digit: the sums are taken in a different order.
+# The results equal Java's up to rounding, not to the last digit: the sums are taken in a different order.
 
 import concurrent.futures
 import math

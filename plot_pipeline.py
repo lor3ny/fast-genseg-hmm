@@ -1,5 +1,5 @@
-# plot_pipeline.py - the end-to-end time of every version in one run of run_pipeline.sh (a folder out/<name>_<date>_
-# <time>/), as a grid of bar plots:
+# plot_pipeline.py - the end-to-end time of every version in one run of run_pipeline.sh (a folder
+# out/<name>_<input>_<date>_<time>/), as a grid of bar plots:
 #   rows     "Sequential chromosomes": the versions on one thread, the GPU one (tensor-cuda) and 2p-tensor-java (2
 #            threads inside each chromosome) when its section runs; "Parallel, <threads> threads": ChromHMM's own
 #            parallel training (java-p, one chromosome per thread, -p <threads>) and the versions on <threads>
@@ -12,7 +12,7 @@
 # first row, the original ChromHMM on <threads> threads (java-p) for the second, always, also for the -omp versions.
 # Saved as <run>/end_to_end.png.
 # In each row the versions go from the fastest without images (top) to the slowest; below a dotted line come the
-# baselines (the Python port, then the original ChromHMM, always the bottom bar).
+# baseline (the original ChromHMM, always the bottom bar).
 # Under the title it describes the run, from its machine.txt (CPU, GPU, threads, date), and the input, read from
 # input/ and from the binary files of the run: the mark and cell names of its cellmarkfiletable.txt, the chromosomes
 # and their bins, and the alignment the BAM files were cut from (from their samtools header).
@@ -21,7 +21,7 @@
 # java-p for the -p versions (standard Baum-Welch, a slightly different model).
 #
 # Run from the repository root, after run_pipeline.sh, with the folder of the run:
-#   python3 plot_pipeline.py out/zen5-hx370_2026-12-09_14-30-05
+#   python3 plot_pipeline.py out/zen5-hx370_1mark_2026-12-09_14-30-05
 
 import filecmp
 import glob
@@ -46,13 +46,13 @@ GROUPS = [('single', 'Sequential chromosomes'), ('parallel', 'Parallel, {threads
 # each row's original ChromHMM, the baseline of its speedups
 ORIGINAL = {'single': 'java', 'parallel': 'java-p'}
 # below the dotted line, in this order: the baselines, the original ChromHMM last
-BASELINES = {'single': ['port-python', 'port-numba', 'java'], 'parallel': ['java-p']}
+BASELINES = {'single': ['java'], 'parallel': ['java-p']}
 # versions of another row shown again in a row, for comparison
 SHARED = {}
 NAME = {'java': 'Original ChromHMM (Java)', 'java-p': 'Original ChromHMM (Java, -p {threads})',      # others: folder
         '2p-tensor-java': '2p-tensor-java (2 threads)'}
 # the versions in the order of run_pipeline.sh; any other folder with times comes after them
-ORDER = ['java', 'java-p', 'port-python', 'port-numba', 'tensor-numpy', 'tensor-numba', 'tensor-numba-p',
+ORDER = ['java', 'java-p', 'tensor-numpy', 'tensor-numba', 'tensor-numba-p',
          'tensor-java', 'tensor-java-p', '2p-tensor-java', 'tensor-cpp', 'tensor-cpp-omp', 'tensor-cpp-blas', 'tensor-cpp-blas-omp',
          'tensor-cuda']
 STEPS = [('binarize', 'Binarization'), ('learnmodel', 'Training'), ('segmentation', 'Segmentation')]
@@ -158,10 +158,10 @@ def describeRun(machine):
 
 def describeInput():
     # two lines on the input: mark and cell names, chromosomes and bins; which alignment each chromosome comes from
-    # the table of the run (only its chromosomes, see run_pipeline.sh), or the whole input if the run has none
+    # the table of the run (only its chromosomes, see run_pipeline.sh), or, for an old run with none, the H3K4me3 input
     sztable = os.path.join(RUN, 'cellmarkfiletable.txt')
     if not os.path.exists(sztable):
-        sztable = os.path.join(INPUT, 'cellmarkfiletable.txt')
+        sztable = os.path.join(INPUT, 'cellmarkfiletable_1mark.txt')
     with open(sztable) as f:
         table = [szline.rstrip('\n').split('\t') for szline in f if szline.strip()]
     sources = {}

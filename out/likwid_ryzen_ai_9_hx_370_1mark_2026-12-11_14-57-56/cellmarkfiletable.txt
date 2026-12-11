@@ -1,0 +1,1 @@
+H1-hESC	H3K4me3	H1hesc_H3K4me3_chr21.bam

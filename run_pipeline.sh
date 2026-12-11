@@ -4,24 +4,27 @@
 # out.
 #
 # The parameters: the mode, the names of the CPU and of the GPU (they name the build folders and the folder of the
-# results), the number of threads of the parallel versions, and the chromosomes:
-#   ./run_pipeline.sh cpu  <cpu name>            <threads> <chromosomes>   the CPU versions
-#   ./run_pipeline.sh gpu  <gpu name>            <threads> <chromosomes>   the GPU version
-#   ./run_pipeline.sh both <cpu name> <gpu name> <threads> <chromosomes>   both
-# with the chromosomes as
-#   full          every chromosome of input/cellmarkfiletable.txt
+# results), the number of threads of the parallel versions, the input and the chromosomes:
+#   ./run_pipeline.sh cpu  <cpu name>            <threads> <input> <chromosomes>   the CPU versions
+#   ./run_pipeline.sh gpu  <gpu name>            <threads> <input> <chromosomes>   the GPU version
+#   ./run_pipeline.sh both <cpu name> <gpu name> <threads> <input> <chromosomes>   both
+# with the input as the name of a table input/cellmarkfiletable_<input>.txt:
+#   1mark         H3K4me3 of H1-hESC
+#   9marks        9 marks of H1-hESC (input/download_bam.sh downloads them)
+# and the chromosomes as
+#   full          every chromosome of the input's table
 #   19,21,22,Y    a list, separated by commas
 #   1-5           a range, with a dash; lists and ranges mix: 1-5,9,X
-# e.g.   ./run_pipeline.sh both zen5-hx370 rtx4060 $(nproc) full
+# e.g.   ./run_pipeline.sh both zen5-hx370 rtx4060 $(nproc) 9marks full
 # A name has letters, digits, dots, dashes and underscores. The original ChromHMM (java, and java-p on the given
 # threads) runs in every mode: it is the baseline of the speedups. run_pipeline.sh does not build: ./build_tensor.sh,
 # with the same mode and names, builds the versions for this machine first. On a SLURM cluster, run_pipeline.sbatch
 # does both, with all the CPUs of the node.
 #
 # Every run writes to a folder of its own and leaves the earlier ones in out/:
-#   out/<cpu name>_<date>_<time>/              mode cpu, e.g. out/zen5-hx370_2026-12-09_14-30-05/
-#   out/<gpu name>_<date>_<time>/              mode gpu
-#   out/<cpu name>+<gpu name>_<date>_<time>/   mode both
+#   out/<cpu name>_<input>_<date>_<time>/              mode cpu, e.g. out/zen5-hx370_9marks_2026-12-09_14-30-05/
+#   out/<gpu name>_<input>_<date>_<time>/              mode gpu
+#   out/<cpu name>+<gpu name>_<input>_<date>_<time>/   mode both
 # It holds machine.txt (the parameters, the machine, the software, the git commit), cellmarkfiletable.txt (the rows of
 # the chosen chromosomes, which every version binarizes) and two runs of the pipeline for every version:
 #   with-images/<version>/  as ChromHMM runs by default: training rewrites the emission and transition images after
@@ -31,9 +34,9 @@
 # in seconds (time_*.txt). python3 plot_pipeline.py <folder> draws the times.
 #
 # Input (the same for every version), in input/:
-#   bam/                   the H3K4me3 BAM files of H1-hESC, one per chromosome (chr1-22, chrX, chrY)
-#   cellmarkfiletable.txt  which BAM file holds which mark of which cell (all one track: H1-hESC, H3K4me3)
-#   hg19.txt               the hg19 chromosome sizes (the BAM files are aligned to hg19), from chromhmm/CHROMSIZES
+#   bam/                            the BAM files of H1-hESC, one per mark and chromosome (chr1-22, chrX, chrY)
+#   cellmarkfiletable_<input>.txt   which BAM file holds which mark of which cell, one table per input (see above)
+#   hg19.txt                        the hg19 chromosome sizes (the BAM files are aligned to hg19), from chromhmm/CHROMSIZES
 #
 # Every version uses the same settings: 200 bp bins, 8 states, random initialization (seed 999), exactly 200 training
 # iterations (-d -1 turns off the convergence test, so every version does the same work), no BED and no browser at
@@ -48,25 +51,27 @@
 #
 # Run from the repository root, e.g.
 #   ./build_tensor.sh cpu zen5-hx370
-#   ./run_pipeline.sh cpu zen5-hx370 $(nproc) full
-#   python3 plot_pipeline.py out/zen5-hx370_<date>_<time>
+#   ./run_pipeline.sh cpu zen5-hx370 $(nproc) 9marks full
+#   python3 plot_pipeline.py out/zen5-hx370_9marks_<date>_<time>
 set -e
 gnu_time=$(type -P time) || { echo "GNU time not found: install it or load its module"; exit 1; }
 
 
-# The parameters: the mode, the names, the threads and the chromosomes ("full", or the list with its ranges expanded:
-# 1-3,X -> 1 2 3 X). Stop on anything else, or on a chromosome that input/cellmarkfiletable.txt does not have.
+# The parameters: the mode, the names, the threads, the input and the chromosomes ("full", or the list with its ranges
+# expanded: 1-3,X -> 1 2 3 X). Stop on anything else, on an input with no table, or on a chromosome its table does
+# not have.
 case $1 in
-    cpu)  cpu=$2; gpu="";  name=$2;    threads=$3; selection=$4; ngiven=4 ;;
-    gpu)  cpu="";  gpu=$2; name=$2;    threads=$3; selection=$4; ngiven=4 ;;
-    both) cpu=$2; gpu=$3; name=$2+$3; threads=$4; selection=$5; ngiven=5 ;;
+    cpu)  cpu=$2; gpu="";  name=$2;    threads=$3; input=$4; selection=$5; ngiven=5 ;;
+    gpu)  cpu="";  gpu=$2; name=$2;    threads=$3; input=$4; selection=$5; ngiven=5 ;;
+    both) cpu=$2; gpu=$3; name=$2+$3; threads=$4; input=$5; selection=$6; ngiven=6 ;;
     *)    ngiven=0 ;;
 esac
 if [ $# -ne $ngiven ] || [ $ngiven -eq 0 ]; then
-    echo "usage: ./run_pipeline.sh cpu <cpu name> <threads> <chromosomes>"
-    echo "       ./run_pipeline.sh gpu <gpu name> <threads> <chromosomes>"
-    echo "       ./run_pipeline.sh both <cpu name> <gpu name> <threads> <chromosomes>"
-    echo "  e.g. ./run_pipeline.sh both zen5-hx370 rtx4060 24 full   (chromosomes: full | 19,21,22,Y | 1-5 | 1-5,9,X)"
+    echo "usage: ./run_pipeline.sh cpu <cpu name> <threads> <input> <chromosomes>"
+    echo "       ./run_pipeline.sh gpu <gpu name> <threads> <input> <chromosomes>"
+    echo "       ./run_pipeline.sh both <cpu name> <gpu name> <threads> <input> <chromosomes>"
+    echo "  e.g. ./run_pipeline.sh both zen5-hx370 rtx4060 24 9marks full   (chromosomes: full | 19,21,22,Y | 1-5 | 1-5,9,X)"
+    echo "  inputs: $(ls input/cellmarkfiletable_*.txt | sed 's|input/cellmarkfiletable_\(.*\)\.txt|\1|' | tr '\n' ' ')"
     exit 1
 fi
 mode=$1
@@ -75,6 +80,8 @@ for archname in "$cpu" "$gpu"; do
 done
 case $name in ''|+*|*+) echo "a name is missing"; exit 1 ;; esac
 case $threads in ''|0*|*[!0-9]*) echo "\"$threads\": the threads are a whole number, 1 or more (e.g. \$(nproc))"; exit 1 ;; esac
+table=input/cellmarkfiletable_$input.txt
+test -f $table || { echo "\"$input\": no $table (inputs: $(ls input/cellmarkfiletable_*.txt | sed 's|input/cellmarkfiletable_\(.*\)\.txt|\1|' | tr '\n' ' '))"; exit 1; }
 chromosomes=""
 if [ "$selection" != "full" ]; then
     for part in ${selection//,/ }; do
@@ -84,7 +91,7 @@ if [ "$selection" != "full" ]; then
         esac
     done
     for chromosome in $chromosomes; do
-        grep -q "chr$chromosome\.bam$" input/cellmarkfiletable.txt || { echo "chromosome $chromosome is not in input/cellmarkfiletable.txt"; exit 1; }
+        grep -q "chr$chromosome\.bam$" $table || { echo "chromosome $chromosome is not in $table"; exit 1; }
     done
 fi
 
@@ -114,9 +121,9 @@ if [ $mode != cpu ]; then
 fi
 
 
-# The folder of this run, out/<name>_<date>_<time>; the earlier runs stay in out/. mkdir stops the script if the
+# The folder of this run, out/<name>_<input>_<date>_<time>; the earlier runs stay in out/. mkdir stops the script if the
 # folder is there already (a run with the same names started in the same second).
-run=out/${name}_$(date +%Y-%m-%d_%H-%M-%S)
+run=out/${name}_${input}_$(date +%Y-%m-%d_%H-%M-%S)
 mkdir -p out
 mkdir $run
 echo "--- results in $run"
@@ -131,6 +138,7 @@ set +e
     echo "cpu name:     ${cpu:--}"
     echo "gpu name:     ${gpu:--}"
     echo "threads:      $threads"
+    echo "input:        $input ($table)"
     echo "chromosomes:  $selection"
     echo "started:      $(date '+%Y-%m-%d %H:%M:%S')"
     echo "host:         $(hostname)"
@@ -152,15 +160,17 @@ set +e
 set -e
 
 
-# The cell-mark table of this run: every row for "full", else the rows of the chosen chromosomes, each once.
+# The cell-mark table of this run: every row of the input's table for "full", else the rows of the chosen
+# chromosomes, each once.
 if [ "$selection" = "full" ]; then
-    cp input/cellmarkfiletable.txt $run/cellmarkfiletable.txt
+    cp $table $run/cellmarkfiletable.txt
 else
     for chromosome in $(echo $chromosomes | tr ' ' '\n' | sort -u -V); do
-        grep "chr$chromosome\.bam$" input/cellmarkfiletable.txt >> $run/cellmarkfiletable.txt
+        grep "chr$chromosome\.bam$" $table >> $run/cellmarkfiletable.txt
     done
 fi
-echo "--- chromosomes: $(cut -f3 $run/cellmarkfiletable.txt | sed 's/.*\(chr[^.]*\)\.bam$/\1/' | tr '\n' ' ')"
+echo "--- chromosomes: $(cut -f3 $run/cellmarkfiletable.txt | sed 's/.*\(chr[^.]*\)\.bam$/\1/' | uniq | tr '\n' ' ')"
+echo "--- input: $input ($table, marks: $(cut -f2 $table | sort -u | tr '\n' ' '))"
 echo "--- threads of the parallel versions: $threads"
 
 
@@ -234,66 +244,14 @@ $gnu_time -f %e -o $run/no-images/java-p/time_segmentation.txt \
 if [ $mode != gpu ]; then
 
 
-# port-python: the Python port as plain Python (implementations/port/). Training takes about 3 hours
-# per variant, so this section is commented out.
-# echo "--- port-python"
-# mkdir -p $run/with-images/port-python $run/no-images/port-python
-# #   with the images
-# $gnu_time -f %e -o $run/with-images/port-python/time_binarize.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=no BinarizeBam \
-#     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/with-images/port-python/binary > $run/with-images/port-python/binarize.log 2>&1
-# $gnu_time -f %e -o $run/with-images/port-python/time_learnmodel.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=no LearnModel -d -1 \
-#     $run/with-images/port-python/binary $run/with-images/port-python/model 8 > $run/with-images/port-python/learnmodel.log 2>&1
-# $gnu_time -f %e -o $run/with-images/port-python/time_segmentation.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=no MakeSegmentation \
-#     $run/with-images/port-python/model/model_8_999.txt $run/with-images/port-python/binary $run/with-images/port-python/segmentation > $run/with-images/port-python/segmentation.log 2>&1
-# #   without the images (-noimage)
-# $gnu_time -f %e -o $run/no-images/port-python/time_binarize.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=no BinarizeBam \
-#     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/no-images/port-python/binary > $run/no-images/port-python/binarize.log 2>&1
-# $gnu_time -f %e -o $run/no-images/port-python/time_learnmodel.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=no LearnModel -d -1 -noimage \
-#     $run/no-images/port-python/binary $run/no-images/port-python/model 8 > $run/no-images/port-python/learnmodel.log 2>&1
-# $gnu_time -f %e -o $run/no-images/port-python/time_segmentation.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=no MakeSegmentation \
-#     $run/no-images/port-python/model/model_8_999.txt $run/no-images/port-python/binary $run/no-images/port-python/segmentation > $run/no-images/port-python/segmentation.log 2>&1
-
-
-# port-numba: the Python port, forward-backward compiled with numba.
-# Commented out for now; kept, so that it can still be run (uncomment it).
-# echo "--- port-numba"
-# mkdir -p $run/with-images/port-numba $run/no-images/port-numba
-#   with the images: commented out for now, only the -noimage runs (to save time)
-# # $gnu_time -f %e -o $run/with-images/port-numba/time_binarize.txt \
-# #     python3 implementations/port/ChromHMM.py --numba-jit=yes BinarizeBam \
-# #     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/with-images/port-numba/binary > $run/with-images/port-numba/binarize.log 2>&1
-# # $gnu_time -f %e -o $run/with-images/port-numba/time_learnmodel.txt \
-# #     python3 implementations/port/ChromHMM.py --numba-jit=yes LearnModel -d -1 \
-# #     $run/with-images/port-numba/binary $run/with-images/port-numba/model 8 > $run/with-images/port-numba/learnmodel.log 2>&1
-# # $gnu_time -f %e -o $run/with-images/port-numba/time_segmentation.txt \
-# #     python3 implementations/port/ChromHMM.py --numba-jit=yes MakeSegmentation \
-# #     $run/with-images/port-numba/model/model_8_999.txt $run/with-images/port-numba/binary $run/with-images/port-numba/segmentation > $run/with-images/port-numba/segmentation.log 2>&1
-#   without the images (-noimage)
-# $gnu_time -f %e -o $run/no-images/port-numba/time_binarize.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=yes BinarizeBam \
-#     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/no-images/port-numba/binary > $run/no-images/port-numba/binarize.log 2>&1
-# $gnu_time -f %e -o $run/no-images/port-numba/time_learnmodel.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=yes LearnModel -d -1 -noimage \
-#     $run/no-images/port-numba/binary $run/no-images/port-numba/model 8 > $run/no-images/port-numba/learnmodel.log 2>&1
-# $gnu_time -f %e -o $run/no-images/port-numba/time_segmentation.txt \
-#     python3 implementations/port/ChromHMM.py --numba-jit=yes MakeSegmentation \
-#     $run/no-images/port-numba/model/model_8_999.txt $run/no-images/port-numba/binary $run/no-images/port-numba/segmentation > $run/no-images/port-numba/segmentation.log 2>&1
-
-
 # tensor-numpy: the tensor formulation in Python as NumPy operations (implementations/tensor/). It has no
-# binarization of its own: step 1 is the port's.
+# binarization of its own: step 1 is Java ChromHMM's.
 # Commented out for now; kept, so that it can still be run (uncomment it).
 # echo "--- tensor-numpy"
 # mkdir -p $run/with-images/tensor-numpy $run/no-images/tensor-numpy
 #   with the images: commented out for now, only the -noimage runs (to save time)
 # # $gnu_time -f %e -o $run/with-images/tensor-numpy/time_binarize.txt \
-# #     python3 implementations/port/ChromHMM.py BinarizeBam \
+# #     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
 # #     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/with-images/tensor-numpy/binary > $run/with-images/tensor-numpy/binarize.log 2>&1
 # # $gnu_time -f %e -o $run/with-images/tensor-numpy/time_learnmodel.txt \
 # #     python3 implementations/tensor/ChromHMM.py --numba-jit=no LearnModel -d -1 \
@@ -303,7 +261,7 @@ if [ $mode != gpu ]; then
 # #     $run/with-images/tensor-numpy/model/model_8_999.txt $run/with-images/tensor-numpy/binary $run/with-images/tensor-numpy/segmentation > $run/with-images/tensor-numpy/segmentation.log 2>&1
 #   without the images (-noimage)
 # $gnu_time -f %e -o $run/no-images/tensor-numpy/time_binarize.txt \
-#     python3 implementations/port/ChromHMM.py BinarizeBam \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
 #     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/no-images/tensor-numpy/binary > $run/no-images/tensor-numpy/binarize.log 2>&1
 # $gnu_time -f %e -o $run/no-images/tensor-numpy/time_learnmodel.txt \
 #     python3 implementations/tensor/ChromHMM.py --numba-jit=no LearnModel -d -1 -noimage \
@@ -314,11 +272,12 @@ if [ $mode != gpu ]; then
 
 
 # tensor-numba: the tensor formulation in Python, compiled with numba.
-echo "--- tensor-numba"
-mkdir -p $run/with-images/tensor-numba $run/no-images/tensor-numba
+# Commented out for now (multi-mark input); kept, so that it can still be run (uncomment it).
+# echo "--- tensor-numba"
+# mkdir -p $run/with-images/tensor-numba $run/no-images/tensor-numba
 #   with the images: commented out for now, only the -noimage runs (to save time)
 # $gnu_time -f %e -o $run/with-images/tensor-numba/time_binarize.txt \
-#     python3 implementations/port/ChromHMM.py BinarizeBam \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
 #     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/with-images/tensor-numba/binary > $run/with-images/tensor-numba/binarize.log 2>&1
 # $gnu_time -f %e -o $run/with-images/tensor-numba/time_learnmodel.txt \
 #     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -d -1 \
@@ -327,15 +286,15 @@ mkdir -p $run/with-images/tensor-numba $run/no-images/tensor-numba
 #     python3 implementations/tensor/ChromHMM.py --numba-jit=yes MakeSegmentation \
 #     $run/with-images/tensor-numba/model/model_8_999.txt $run/with-images/tensor-numba/binary $run/with-images/tensor-numba/segmentation > $run/with-images/tensor-numba/segmentation.log 2>&1
 #   without the images (-noimage)
-$gnu_time -f %e -o $run/no-images/tensor-numba/time_binarize.txt \
-    python3 implementations/port/ChromHMM.py BinarizeBam \
-    input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/no-images/tensor-numba/binary > $run/no-images/tensor-numba/binarize.log 2>&1
-$gnu_time -f %e -o $run/no-images/tensor-numba/time_learnmodel.txt \
-    python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -d -1 -noimage \
-    $run/no-images/tensor-numba/binary $run/no-images/tensor-numba/model 8 > $run/no-images/tensor-numba/learnmodel.log 2>&1
-$gnu_time -f %e -o $run/no-images/tensor-numba/time_segmentation.txt \
-    python3 implementations/tensor/ChromHMM.py --numba-jit=yes MakeSegmentation \
-    $run/no-images/tensor-numba/model/model_8_999.txt $run/no-images/tensor-numba/binary $run/no-images/tensor-numba/segmentation > $run/no-images/tensor-numba/segmentation.log 2>&1
+# $gnu_time -f %e -o $run/no-images/tensor-numba/time_binarize.txt \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
+#     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/no-images/tensor-numba/binary > $run/no-images/tensor-numba/binarize.log 2>&1
+# $gnu_time -f %e -o $run/no-images/tensor-numba/time_learnmodel.txt \
+#     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -d -1 -noimage \
+#     $run/no-images/tensor-numba/binary $run/no-images/tensor-numba/model 8 > $run/no-images/tensor-numba/learnmodel.log 2>&1
+# $gnu_time -f %e -o $run/no-images/tensor-numba/time_segmentation.txt \
+#     python3 implementations/tensor/ChromHMM.py --numba-jit=yes MakeSegmentation \
+#     $run/no-images/tensor-numba/model/model_8_999.txt $run/no-images/tensor-numba/binary $run/no-images/tensor-numba/segmentation > $run/no-images/tensor-numba/segmentation.log 2>&1
 
 
 # tensor-numba-p: the tensor formulation in Python with numba, training on <threads> threads (-p <threads>).
@@ -344,7 +303,7 @@ $gnu_time -f %e -o $run/no-images/tensor-numba/time_segmentation.txt \
 # mkdir -p $run/with-images/tensor-numba-p $run/no-images/tensor-numba-p
 #   with the images: commented out for now, only the -noimage runs (to save time)
 # $gnu_time -f %e -o $run/with-images/tensor-numba-p/time_binarize.txt \
-#     python3 implementations/port/ChromHMM.py BinarizeBam \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
 #     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/with-images/tensor-numba-p/binary > $run/with-images/tensor-numba-p/binarize.log 2>&1
 # $gnu_time -f %e -o $run/with-images/tensor-numba-p/time_learnmodel.txt \
 #     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -d -1 -p $threads \
@@ -354,7 +313,7 @@ $gnu_time -f %e -o $run/no-images/tensor-numba/time_segmentation.txt \
 #     $run/with-images/tensor-numba-p/model/model_8_999.txt $run/with-images/tensor-numba-p/binary $run/with-images/tensor-numba-p/segmentation > $run/with-images/tensor-numba-p/segmentation.log 2>&1
 #   without the images (-noimage)
 # $gnu_time -f %e -o $run/no-images/tensor-numba-p/time_binarize.txt \
-#     python3 implementations/port/ChromHMM.py BinarizeBam \
+#     java -Xmx8000M -jar chromhmm/ChromHMM.jar BinarizeBam \
 #     input/hg19.txt input/bam $run/cellmarkfiletable.txt $run/no-images/tensor-numba-p/binary > $run/no-images/tensor-numba-p/binarize.log 2>&1
 # $gnu_time -f %e -o $run/no-images/tensor-numba-p/time_learnmodel.txt \
 #     python3 implementations/tensor/ChromHMM.py --numba-jit=yes LearnModel -d -1 -noimage -p $threads \

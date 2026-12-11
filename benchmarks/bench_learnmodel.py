@@ -1,6 +1,6 @@
 # bench_learnmodel.py - times LearnModel end to end (the whole command: start-up, loading the binary files, every
 # EM iteration and the files it rewrites) for the Java ChromHMM (as released, and with the tensor forward-backward
-# of implementations/tensor-java/), the Python port and the tensor ChromHMM, over thread counts (-p), numbers of chromosomes and
+# of implementations/tensor-java/) and the tensor ChromHMM in Python, over thread counts (-p), numbers of chromosomes and
 # numbers of states, with and without the images. Each run adds one row to a CSV file, from which
 # benchmarks/plot_learnmodel.py draws the line plots.
 #
@@ -15,7 +15,7 @@
 # Every run has the settings of run_pipeline.sh (-init random, seed 999, -nobed) except the stopping rule:
 # Java and the tensor versions get -d CONVERGEDELTA, by default -1, so they always run the 200 iterations and runs of
 # every size do the same work (ChromHMM's own rule, a log-likelihood change below 0.001, stops some runs after
-# 27 iterations and others after 200). The port has no -d and keeps ChromHMM's rule; the CSV records the iterations.
+# 27 iterations and others after 200). The CSV records the iterations.
 
 import csv
 import datetime
@@ -42,7 +42,6 @@ PROGRAMS = {
     'java':         ['java', '-Xmx8000M', '-jar', 'chromhmm/ChromHMM.jar', 'LearnModel'],
     # Java ChromHMM with the tensor forward-backward (build it first: implementations/tensor-java/build.sh)
     'tensor-java':  ['java', '-Xmx8000M', '-jar', 'implementations/tensor-java/ChromHMM.jar', 'LearnModel', '-tensor'],
-    'port-numba':   ['python3', 'implementations/port/ChromHMM.py', '--numba-jit=yes', 'LearnModel'],
     'tensor-numpy': ['python3', 'implementations/tensor/ChromHMM.py', '--numba-jit=no', 'LearnModel'],
     'tensor-numba': ['python3', 'implementations/tensor/ChromHMM.py', '--numba-jit=yes', 'LearnModel'],
 }
@@ -68,11 +67,11 @@ def machineName():
 def runList(numchromosomes):
     # One tuple per run: (program, multicore, threads, chromosomes, states, images). multicore False is the default
     # training (incremental EM on one thread), True is -p threads (standard Baum-Welch, one chromosome per thread,
-    # Java, tensor-java and tensor numba). The port has neither -p nor -noimage: it runs only as the pipeline does.
+    # Java, tensor-java and tensor numba).
     maxthreads = min(numchromosomes, len(CPUS)) if CPUS else numchromosomes
 
     def onethread(nchromosomes, numstates, bimages):
-        programs = ['java', 'tensor-java', 'tensor-numba', 'tensor-numpy'] + (['port-numba'] if bimages else [])
+        programs = ['java', 'tensor-java', 'tensor-numba', 'tensor-numpy']
         return [(program, False, 1, nchromosomes, numstates, bimages) for program in programs]
 
     def multicore(nthreads, nchromosomes, numstates, bimages):
@@ -115,8 +114,7 @@ def makeSubsets(szbinarydir, szworkdir):
 def learnModel(program, bmulticore, nthreads, szbinarydir, numstates, bimages, szoutdir):
     # runs one LearnModel; returns its wall time in seconds and the last line of its iteration table
     command = list(PROGRAMS[program])
-    if program != 'port-numba':
-        command += ['-d', str(CONVERGEDELTA)]
+    command += ['-d', str(CONVERGEDELTA)]
     if not bimages:
         command.append('-noimage')
     if bmulticore:
@@ -166,7 +164,7 @@ def main(szbinarydir, szworkdir, szresults):
         szsubset, nbins = subsets[nchromosomes]
         if program.endswith('numba') and program not in bwarm:
             # untimed run first: numba compiles the kernels once and keeps them in __pycache__
-            learnModel(program, False, 1, subsets[1][0], NUMSTATES, program == 'port-numba',
+            learnModel(program, False, 1, subsets[1][0], NUMSTATES, False,
                        os.path.join(szworkdir, 'warmup_' + program))
             bwarm.add(program)
         szname = '%s_%s%d_%dchrom_%dstates%s' % (program, 'p' if bmulticore else 'default', nthreads, nchromosomes,

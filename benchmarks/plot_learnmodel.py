@@ -26,14 +26,14 @@ from matplotlib.ticker import FixedLocator, NullLocator
 
 NUMSTATES = 8    # states of the thread and chromosome plots (else the most common number in the CSV)
 
-# one colour per program, the same in every plot: the baselines in greys (Java dark, the port light), the tensor
+# one colour per program, the same in every plot: the baselines in greys (Java), the tensor
 # formulation in Java in orange, in Python in blue (numba) and light blue (NumPy).
 # Line style: solid = -p (multicore), dashed = one thread.
-COLOR = {'java': '#666666', 'tensor-java': '#f47230', 'port-numba': '#a3a3a3', 'tensor-numpy': '#84b9f3',
+COLOR = {'java': '#666666', 'tensor-java': '#f47230', 'tensor-numpy': '#84b9f3',
          'tensor-numba': '#257de0'}
-NAME = {'java': 'Java', 'tensor-java': 'Tensor Java', 'port-numba': 'Port numba', 'tensor-numpy': 'Tensor NumPy',
+NAME = {'java': 'Java', 'tensor-java': 'Tensor Java', 'tensor-numpy': 'Tensor NumPy',
         'tensor-numba': 'Tensor numba'}
-ORDER = ['java', 'tensor-java', 'port-numba', 'tensor-numpy', 'tensor-numba']
+ORDER = ['java', 'tensor-java', 'tensor-numpy', 'tensor-numba']
 # the tensor versions whose speedup over Java the titles and the speedup plot give
 TENSORS = ['tensor-java', 'tensor-numba']
 INK, INK2, GRID, AXIS = '#191919', '#666666', '#e7e7e7', '#c2c2c2'
