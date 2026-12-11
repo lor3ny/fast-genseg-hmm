@@ -34,6 +34,20 @@ BUILD     = build
 # arithmetic is that of tensor-java operation for operation; the loops are still vectorised (-O3 -march=native).
 CXX       = g++
 CXXFLAGS  = -O3 -march=native -ffp-contract=off -std=c++17 -fPIC -Wall -Wextra -Iinclude
+OPENMP    = -fopenmp
+
+# macOS (Apple silicon, Homebrew: brew install libomp openblas). g++ is Apple's clang there: no OpenMP of its own
+# (Homebrew's libomp instead) and -mcpu=native for arm64; OpenBLAS from Homebrew. The libraries keep the .so name.
+UNAME     := $(shell uname -s)
+ifeq ($(UNAME),Darwin)
+BREW      := $(shell brew --prefix 2> /dev/null || echo /opt/homebrew)
+CXX       = clang++
+CXXFLAGS  = -O3 -mcpu=native -ffp-contract=off -std=c++17 -fPIC -Wall -Wextra -Iinclude
+OPENMP    = -Xpreprocessor -fopenmp -I$(BREW)/opt/libomp/include -L$(BREW)/opt/libomp/lib -lomp \
+            -Wl,-rpath,$(BREW)/opt/libomp/lib
+BLASINCLUDE ?= $(BREW)/opt/openblas/include
+BLASLIBS  ?= -L$(BREW)/opt/openblas/lib -lopenblas -Wl,-rpath,$(BREW)/opt/openblas/lib
+endif
 
 # BLAS (BLAS backend): any CBLAS, single-threaded (the backend makes its own OpenMP threads). Default: Fedora's
 # OpenBLAS (sudo dnf install openblas-devel; libopenblas.so is its serial build). Another one, on the command line or
@@ -92,22 +106,23 @@ $(BUILD)/libtensorfb_cpu.so: src/cpu/tensorfb.cpp src/common/kernel.hpp include/
 
 $(BUILD)/libtensorfb_omp.so: src/omp/tensorfb.cpp src/common/kernel.hpp include/tensorfb.h
 	mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) -fopenmp -shared -o $@ $<
+	$(CXX) $(CXXFLAGS) $(OPENMP) -shared -o $@ $<
 
 $(BUILD)/libtensorfb_blas.so: src/blas/tensorfb.cpp src/common/kernel.hpp include/tensorfb.h
 	@test -f $(BLASINCLUDE)/cblas.h || { echo "$(BLASINCLUDE)/cblas.h not found: install a CBLAS (openblas-devel) or give its folder (see BLAS in the Makefile)"; exit 1; }
 	mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) -fopenmp -I$(BLASINCLUDE) -shared -o $@ $< $(BLASLIBS)
+	$(CXX) $(CXXFLAGS) $(OPENMP) -I$(BLASINCLUDE) -shared -o $@ $< $(BLASLIBS)
 
 $(BUILD)/libtensorfb_cuda.so: src/cuda/tensorfb.cu include/tensorfb.h
 	@command -v $(NVCC) > /dev/null || { echo "nvcc not found: install the CUDA toolkit"; exit 1; }
 	mkdir -p $(BUILD)
 	$(NVCC) $(NVCCFLAGS) -shared -o $@ $< -lcublas
 
-# tensor-java's pure-Java kernel, renamed: the parent class of this folder's TensorForwardBackward
+# tensor-java's pure-Java kernel, renamed: the parent class of this folder's TensorForwardBackward (whole words only,
+# written without \b, which macOS's sed does not know)
 $(BUILD)/java/TensorForwardBackwardJava.java: $(TENSORJAVA)/TensorForwardBackward.java
 	mkdir -p $(BUILD)/java
-	sed 's/\bTensorForwardBackward\b/TensorForwardBackwardJava/g' $< > $@
+	sed -E 's/(^|[^A-Za-z0-9_])TensorForwardBackward([^A-Za-z0-9_]|$$)/\1TensorForwardBackwardJava\2/g' $< > $@
 
 # the jar is written as ChromHMM.jar.new and renamed at the end: a run already using ChromHMM.jar keeps the old file
 $(BUILD)/ChromHMM.jar: $(JAVASOURCES) $(ROOT)/chromhmm/ChromHMM.jar

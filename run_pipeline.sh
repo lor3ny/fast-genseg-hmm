@@ -54,7 +54,9 @@
 #   ./run_pipeline.sh cpu zen5-hx370 $(nproc) 9marks full
 #   python3 plot_pipeline.py out/zen5-hx370_9marks_<date>_<time>
 set -e
-gnu_time=$(type -P time) || { echo "GNU time not found: install it or load its module"; exit 1; }
+# GNU time: "time" on Linux, "gtime" on macOS (brew install gnu-time; macOS's own time has no -f)
+gnu_time=$(type -P gtime || type -P time) || { echo "GNU time not found: install it or load its module"; exit 1; }
+$gnu_time --version > /dev/null 2>&1 || { echo "$gnu_time is not GNU time: install it (macOS: brew install gnu-time)"; exit 1; }
 
 
 # The parameters: the mode, the names, the threads, the input and the chromosomes ("full", or the list with its ranges
@@ -144,9 +146,9 @@ set +e
     echo "host:         $(hostname)"
     echo "slurm job:    ${SLURM_JOB_ID:--}${SLURM_JOB_PARTITION:+, partition $SLURM_JOB_PARTITION}${SLURM_JOB_NODELIST:+, node $SLURM_JOB_NODELIST}"
     echo "git commit:   $(git log -1 --format='%h %cd' --date=short) $(git diff --quiet HEAD -- . ':(exclude)out' || echo '+ uncommitted changes')"
-    echo "cpu model:    $(lscpu | sed -n 's/^Model name: *//p' | head -1), $(nproc) CPUs for this run"
+    echo "cpu model:    $( (lscpu | sed -n 's/^Model name: *//p'; sysctl -n machdep.cpu.brand_string) 2> /dev/null | head -1), $(getconf _NPROCESSORS_ONLN) CPUs for this run"
     if [ $mode != cpu ]; then echo "gpu model:    $(nvidia-smi --query-gpu=name --format=csv,noheader 2> /dev/null | head -1 | grep -v -i failed || echo -)"; fi
-    echo "memory:       $(free -g | awk '/^Mem:/ { print $2 " GB" }')"
+    echo "memory:       $( (free -g | awk '/^Mem:/ { print $2 " GB" }'; sysctl -n hw.memsize | awk '{ print int($1 / 2^30) " GB" }') 2> /dev/null | head -1)"
     echo
     echo "--- lscpu"; lscpu
     if [ $mode != cpu ]; then echo "--- nvidia-smi"; nvidia-smi; fi

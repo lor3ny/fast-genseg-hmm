@@ -73,3 +73,8 @@ __pycache__/
 
 # the Makefile of the native tensor library (the CMake rule above ignores every Makefile)
 !implementations/tensor-native/Makefile
+
+# the BAM files of the input "9marks", too large for git: input/download_bam.sh downloads them (H3K4me3 stays in git)
+input/bam/*.bam
+!input/bam/H1hesc_H3K4me3_*.bam
+input/encode/

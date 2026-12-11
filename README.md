@@ -64,6 +64,11 @@ would otherwise start a thread on every CPU and slow `tensor-numpy` down.
 On Fedora: `sudo dnf install java-25-openjdk-devel gcc-c++ make openblas-devel samtools util-linux time`, and
 `pip install numpy numba matplotlib`.
 
+On macOS (Apple silicon, CPU mode, not tested yet): `xcode-select --install`, then
+`brew install openjdk libomp openblas gnu-time samtools` and `pip3 install numpy matplotlib`, with Homebrew's JDK
+first on the `PATH` (`export PATH="$(brew --prefix openjdk)/bin:$PATH"`). The Makefile switches by itself to Apple's
+`clang++` with Homebrew's `libomp` and OpenBLAS, `run_pipeline.sh` to `gtime`. The threads: `sysctl -n hw.ncpu`.
+
 ## Build
 
 `chromhmm/` is a git submodule: the official ChromHMM 1.28 (github.com/jernst98/ChromHMM), whose `ChromHMM.jar` is the
