@@ -1,0 +1,40 @@
+command:      ./run_pipeline.sh cpu m5 10 full
+mode:         cpu
+cpu name:     m5
+gpu name:     -
+threads:      10
+chromosomes:  full
+started:      2026-12-11 21:47:02
+host:         192.168.1.79
+slurm job:    -
+git commit:   192e8a8 2026-12-11 + uncommitted changes
+./run_pipeline.sh: line 139: lscpu: command not found
+cpu model:    , 10 CPUs for this run
+./run_pipeline.sh: line 141: free: command not found
+memory:       
+
+--- lscpu
+./run_pipeline.sh: line 143: lscpu: command not found
+--- java -version
+openjdk version "27.0.1.1" 2026-11-17
+OpenJDK Runtime Environment Homebrew (build 27.0.1.1)
+OpenJDK 64-Bit Server VM Homebrew (build 27.0.1.1, mixed mode, sharing)
+--- g++ --version
+Apple clang version 21.0.0 (clang-2100.3.34.2)
+Target: arm64-apple-darwin27.0.0
+Thread model: posix
+InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+--- the BLAS of tensor-cpp-blas
+./run_pipeline.sh: line 148: ldd: command not found
+--- python3, numpy, numba
+3.9.6 2.0.2 0.60.0
+--- git status (uncommitted changes, out/ left out)
+ M implementations/2p-tensor-java/ChromHMM.jar
+ M implementations/tensor-java/ChromHMM.jar
+ M implementations/tensor-native/Makefile
+ M run_pipeline.sh
+?? .DS_Store
+?? .venv/
+?? implementations/.DS_Store
+?? implementations/tensor-native/.DS_Store
+finished:     2026-12-11 22:23:23

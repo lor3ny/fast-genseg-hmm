@@ -16,7 +16,8 @@
 # (above the bar if it does not fit).
 # Runs of the same machine (same CPU, GPU and threads in machine.txt) are merged: every time is the median of the
 # runs, and a whisker on the bar spans the fastest to the slowest total. A run on one thread (threads: 1 in
-# machine.txt) has bars in the first panel only.
+# machine.txt) has bars in the first panel only; given with runs on more threads of the same CPU and GPU, it gives
+# the first panel of that machine, and they give the second.
 #
 # Colors and patterns are readable with color-vision deficiencies and in grayscale. Training, the large block, takes
 # the paper's light purple (transbg) and no pattern. Binarization and segmentation are thin slivers, too thin for the
@@ -50,9 +51,10 @@ PANELS = [('Sequential chromosomes', False, [('java', 'BASE-JAVA'), ('tensor-jav
 STEPS = [('binarize', 'Binarization', '#0D47A1', '//////', 'white'),       # blue 900, a dark shade of initbg
          ('learnmodel', 'Training', '#E1BEE7', '', None),                   # the paper's transbg
          ('segmentation', 'Segmentation', '#EC407A', 'xxxxxx', 'white')]    # pink 400, a rose
-# short names of the machines, by the cpu name of machine.txt; any other machine shows its CPU model. A machine with
-# a GPU adds the short name of its GPU, by the gpu name of machine.txt (or its GPU model)
-MACHINES = {'ryzen_ai_9_hx_370': 'Ryzen AI 9 HX 370', 'xeon8460': 'Xeon 8460Y+', 'xeon8460y': 'Xeon 8460Y+',
+# short names of the machines, by the cpu name of machine.txt (a name too long for its group breaks at its \n); any
+# other machine shows its CPU model. A machine with a GPU adds the short name of its GPU, by the gpu name of
+# machine.txt (or its GPU model)
+MACHINES = {'ryzen_ai_9_hx_370': 'Ryzen AI 9\nHX 370', 'xeon8460': 'Xeon 8460Y+', 'xeon8460y': 'Xeon 8460Y+',
             'xeon8460y-excl': 'Xeon 8460Y+', 'xeon8460y-shared': 'Xeon 8460Y+', 'ryzen7-4800h': 'Ryzen 7 4800H',
             'epyc7452': 'EPYC 7452', 'm5': 'Apple M5'}
 GPUS = {'h100': 'H100', 'rtx3060-laptop': 'RTX 3060'}
@@ -114,7 +116,7 @@ def readMachines(runs):
         machine = readMachine(szrun)
         key = (machine.get('cpu name'), machine.get('gpu name'), machine.get('threads'))
         szcpu, szgpu = machineName(machine)
-        entry = machines.setdefault(key, {'name': szcpu + (' + ' + szgpu if szgpu else ''),    # printed
+        entry = machines.setdefault(key, {'name': (szcpu + (' + ' + szgpu if szgpu else '')).replace('\n', ' '),
                                           'label': szcpu + ('\n' + szgpu if szgpu else ''),   # under the bars
                                           'threads': machine.get('threads', '?'), 'times': {}})
         for _, bthreads, versions in PANELS:
@@ -124,6 +126,15 @@ def readMachines(runs):
                 steps = [readTime(szrun, szversion, szstep) for szstep, _, _, _, _ in STEPS]
                 if all(t is not None for t in steps):
                     entry['times'].setdefault(szversion, []).append(steps)
+    # a machine with runs on one thread and on more threads: the first panel from the runs on one thread, the other
+    # from the runs on more threads, as one machine in the place of the latter
+    sequential = [szversion for _, bthreads, versions in PANELS if not bthreads for szversion, _ in versions]
+    for key, entry in list(machines.items()):
+        single = machines.get((key[0], key[1], '1'))
+        if entry['threads'] != '1' and single:
+            entry['times'] = {v: t for v, t in entry['times'].items() if v not in sequential}
+            entry['times'].update((v, t) for v, t in single['times'].items() if v in sequential)
+            del machines[(key[0], key[1], '1')]
     for entry in machines.values():
         entry['median'] = {v: [statistics.median(s) for s in zip(*runs)] for v, runs in entry['times'].items()}
         entry['spread'] = {v: (min(map(sum, runs)), max(map(sum, runs))) for v, runs in entry['times'].items()}
