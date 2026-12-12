@@ -146,7 +146,7 @@ set +e
     echo "host:         $(hostname)"
     echo "slurm job:    ${SLURM_JOB_ID:--}${SLURM_JOB_PARTITION:+, partition $SLURM_JOB_PARTITION}${SLURM_JOB_NODELIST:+, node $SLURM_JOB_NODELIST}"
     echo "git commit:   $(git log -1 --format='%h %cd' --date=short) $(git diff --quiet HEAD -- . ':(exclude)out' || echo '+ uncommitted changes')"
-    echo "cpu model:    $( (lscpu | sed -n 's/^Model name: *//p'; sysctl -n machdep.cpu.brand_string) 2> /dev/null | head -1), $(getconf _NPROCESSORS_ONLN) CPUs for this run"
+    echo "cpu model:    $( (lscpu | sed -n 's/^Model name: *//p'; sysctl -n machdep.cpu.brand_string) 2> /dev/null | head -1), $(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN) CPUs for this run"
     if [ $mode != cpu ]; then echo "gpu model:    $(nvidia-smi --query-gpu=name --format=csv,noheader 2> /dev/null | head -1 | grep -v -i failed || echo -)"; fi
     echo "memory:       $( (free -g | awk '/^Mem:/ { print $2 " GB" }'; sysctl -n hw.memsize | awk '{ print int($1 / 2^30) " GB" }') 2> /dev/null | head -1)"
     echo

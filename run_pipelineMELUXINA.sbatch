@@ -12,7 +12,8 @@
 
 #SBATCH --job-name=genseg-benchmark
 #SBATCH --nodes=1
-#SBATCH --ntasks=24
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=24
 #SBATCH --time=01:00:00
 #SBATCH --output=out/slurm-%j.log
 #SBATCH --partition=gpu
@@ -42,24 +43,29 @@ export BLASINCLUDE=$EBROOTFLEXIBLAS/include/flexiblas BLASLIBS="-L$EBROOTFLEXIBL
 # From the repository root (sbatch starts the job in the folder it was called from)
 test -f run_pipeline.sh || { echo "run from the repository root"; exit 1; }
 
-# The threads: as many as the tasks asked for above (--ntasks=24), or every CPU of this machine without SLURM.
+# The threads: as many as the CPUs asked for above (--cpus-per-task=24), or every CPU of this machine without SLURM.
 # Not SLURM_CPUS_ON_NODE: MeluXina gives the job the whole node, so it counts all its 128 hardware threads.
-threads=${SLURM_NTASKS:-$(nproc)}
+threads=${SLURM_CPUS_PER_TASK:-$(nproc)}
+
+# The pipeline on the first <threads> physical cores only (CPUs 0-63 are the cores, 64-127 their SMT twins). Without
+# it every program sees the whole node: the JVMs size their GC and JIT threads for 128 CPUs and the kernel spreads
+# the threads over all 128. With it nproc, the JVMs, OpenMP and numba all see <threads> CPUs.
+cores=0-$((threads-1))
 
 # The OpenMP threads: one per physical core, on neighbouring cores. The logs then show where each OpenMP thread runs
 # (OMP_DISPLAY_AFFINITY) and which BLAS FlexiBLAS loads (FLEXIBLAS_VERBOSE), and the SLURM log the CPUs of the job.
 export OMP_PLACES=cores OMP_PROC_BIND=close OMP_DISPLAY_AFFINITY=true FLEXIBLAS_VERBOSE=1
-echo "threads $threads, SLURM_NTASKS $SLURM_NTASKS, SLURM_CPUS_ON_NODE $SLURM_CPUS_ON_NODE"
+echo "threads $threads, cores $cores, SLURM_CPUS_PER_TASK $SLURM_CPUS_PER_TASK, SLURM_CPUS_ON_NODE $SLURM_CPUS_ON_NODE"
 taskset -cp $$
 
 # Build for this node, then run the pipeline, the threads before the input and the chromosomes
 case "$1 $#" in
     "cpu 4"|"gpu 4")
         ./build_tensor.sh $1 $2
-        ./run_pipeline.sh $1 $2 $threads $3 $4 ;;
+        taskset -c $cores ./run_pipeline.sh $1 $2 $threads $3 $4 ;;
     "both 5")
         ./build_tensor.sh $1 $2 $3
-        ./run_pipeline.sh $1 $2 $3 $threads $4 $5 ;;
+        taskset -c $cores ./run_pipeline.sh $1 $2 $3 $threads $4 $5 ;;
     *)
         echo "usage: sbatch run_pipeline.sbatch cpu <cpu name> <input> <chromosomes>"
         echo "       sbatch run_pipeline.sbatch gpu <gpu name> <input> <chromosomes>"
